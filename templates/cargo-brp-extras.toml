@@ -1,0 +1,6 @@
+
+# Screenshots, keyboard/mouse input and diagnostics over BRP, for Claude
+# (Vibe IDE Bevy plugin, dev-setup). 0.24 is the version for Bevy 0.20.
+[dependencies.bevy_brp_extras]
+version = "0.24"
+optional = true

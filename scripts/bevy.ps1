@@ -13,6 +13,7 @@
 #   bevy.ps1 run <project> [binary] [features]
 #                                        Run: cargo run with the dev feature
 #   bevy.ps1 build <project> [binary]    Run: cargo build --release
+#   bevy.ps1 dev-setup <project>         Run: fast compiles + the dev feature (a diff)
 #
 # `binary` is "auto" (the default binary) or a binary name; `features` is
 # "auto" (`dev` when Cargo.toml has it), "none" or a comma-separated list.
@@ -440,8 +441,115 @@ function Invoke-Build {
     exit 0
 }
 
+# Whether TOML file $File has a table header matching regex $Header (the
+# part between the brackets).
+function Test-Table([string]$File, [string]$Header) {
+    foreach ($line in Get-Content -LiteralPath $File) {
+        if ($line.Trim() -match "^\[$Header\]\s*(#.*)?$") { return $true }
+    }
+    return $false
+}
+
+# Append template $Template to $Dest, in $Dest's line endings.
+function Add-Template([string]$Template, [string]$Dest) {
+    $text = [IO.File]::ReadAllText($Dest)
+    $nl = "`n"
+    if ($text.Contains("`r`n")) { $nl = "`r`n" }
+    $add = ([IO.File]::ReadAllText($Template) -replace "`r`n", "`n") -replace "`n", $nl
+    if ($text.Length -gt 0 -and -not $text.EndsWith("`n")) { $add = $nl + $add }
+    [IO.File]::AppendAllText($Dest, $add)
+}
+
+function Show-Template([string]$Template) {
+    foreach ($l in Get-Content -LiteralPath $Template) { Write-Output "    $l" }
+}
+
+# Run: the fast-compile and dev-feature setup, written into the worktree as
+# a diff to review. Existing files are never overwritten, and Cargo.toml
+# only gets tables it doesn't have; anything else is printed for you to add.
+function Invoke-DevSetup {
+    Assert-Project
+    Set-Location -LiteralPath $Project
+    $t = Join-Path $PluginDir 'templates'
+    $toml = Join-Path $Project 'Cargo.toml'
+    $manual = $false
+
+    $cfg = Join-Path $Project '.cargo\config.toml'
+    if (Test-Path -LiteralPath $cfg) {
+        Write-Output '.cargo\config.toml exists: add what it lacks of this (fast linking):'
+        Show-Template (Join-Path $t 'cargo-config.toml')
+        $manual = $true
+    } else {
+        New-Item -ItemType Directory -Force -Path (Join-Path $Project '.cargo') | Out-Null
+        Copy-Item -LiteralPath (Join-Path $t 'cargo-config.toml') -Destination $cfg
+        Write-Output 'Created .cargo\config.toml (fast linking)'
+    }
+
+    if ((Test-Table $toml 'profile\.dev') -or (Test-Table $toml 'profile\.dev\.package\."\*"')) {
+        Write-Output 'Cargo.toml has [profile.dev] settings: make sure it has these:'
+        Show-Template (Join-Path $t 'cargo-profiles.toml')
+        $manual = $true
+    } else {
+        Add-Template (Join-Path $t 'cargo-profiles.toml') $toml
+        Write-Output 'Cargo.toml: added [profile.dev] opt-level = 1 and opt-level = 3 for dependencies'
+    }
+
+    $bevy = $null
+    $lock = Join-Path $Project 'Cargo.lock'
+    if (Test-Path -LiteralPath $lock -PathType Leaf) {
+        $r = Get-LockVersion $lock 'bevy'
+        if ($r.State -eq 'ok') { $bevy = $r.Version }
+    }
+    $devLine = (Get-Content -LiteralPath (Join-Path $t 'cargo-dev-feature.toml') | Where-Object { $_ -like 'dev = *' }) | Select-Object -First 1
+    if ($bevy -and $bevy -notlike '0.20.*') {
+        Write-Output "This setup is for Bevy 0.20 (Cargo.lock has $bevy): add a ``dev`` feature with bevy/dynamic_linking, bevy/bevy_remote and bevy/hotpatching, and the bevy_brp_extras for your Bevy (https://github.com/natepiano/bevy_brp), by hand."
+        $manual = $true
+    } else {
+        if (Select-String -LiteralPath $toml -Pattern 'bevy_brp_extras' -Quiet) {
+            Write-Output 'Cargo.toml already has bevy_brp_extras: make sure it is optional = true (the dev feature turns it on).'
+        } else {
+            Add-Template (Join-Path $t 'cargo-brp-extras.toml') $toml
+            Write-Output 'Cargo.toml: added bevy_brp_extras 0.24 (optional)'
+        }
+        if (-not (Test-Table $toml 'features')) {
+            Add-Template (Join-Path $t 'cargo-dev-feature.toml') $toml
+            Write-Output 'Cargo.toml: added the dev feature (dynamic linking, BRP, hot patching)'
+        } elseif (Test-Feature $toml 'dev') {
+            Write-Output 'Cargo.toml has a dev feature: make sure it has these:'
+            Write-Output "    $devLine"
+            $manual = $true
+        } else {
+            Write-Output 'Cargo.toml has a [features] table: add this line to it:'
+            Write-Output "    $devLine"
+            $manual = $true
+        }
+    }
+
+    $src = Join-Path $Project 'src'
+    $dt = Join-Path $src 'dev_tools.rs'
+    if (Test-Path -LiteralPath $dt) {
+        Write-Output 'src\dev_tools.rs exists: it should add bevy_brp_extras::BrpExtrasPlugin under #[cfg(feature = "dev")], like:'
+        Show-Template (Join-Path $t 'dev_tools.rs')
+        $manual = $true
+    } elseif (Test-Path -LiteralPath $src -PathType Container) {
+        Copy-Item -LiteralPath (Join-Path $t 'dev_tools.rs') -Destination $dt
+        Write-Output 'Created src\dev_tools.rs (DevToolsPlugin: BRP for Claude, with the dev feature)'
+    }
+    $main = Join-Path $src 'main.rs'
+    if (-not ((Test-Path -LiteralPath $main) -and (Select-String -LiteralPath $main -Pattern 'dev_tools' -Quiet))) {
+        Write-Output 'Add to src\main.rs:  mod dev_tools;  and, on the App,  .add_plugins(dev_tools::DevToolsPlugin)'
+        $manual = $true
+    }
+
+    Write-Output ''
+    Write-Output 'Review the changes (git diff), then commit them. Run dev for the hot-patched loop.'
+    if ($manual) { Write-Output 'Some steps above need you (or Claude) to finish them by hand.' }
+    exit 0
+}
+
 switch ($Command) {
     'check-deps' { Invoke-CheckDeps }
+    'dev-setup' { Invoke-DevSetup }
     'dx-check' { Invoke-DxCheck }
     'dx-install' { Invoke-DxInstall }
     'brp-check' { Invoke-BrpCheck }
@@ -450,5 +558,5 @@ switch ($Command) {
     'run' { Invoke-Run }
     'build' { Invoke-Build }
     'web' { Fail 'The web target runs in a container on the server (scripts/bevy.sh web).' }
-    default { Fail 'usage: bevy.ps1 check-deps|dx-check|dx-install|brp-check|brp-install|dev <project> [bin] [features]|run <project> [bin] [features]|build <project> [bin]' }
+    default { Fail 'usage: bevy.ps1 check-deps|dx-check|dx-install|brp-check|brp-install|dev-setup <project>|dev <project> [bin] [features]|run <project> [bin] [features]|build <project> [bin]' }
 }

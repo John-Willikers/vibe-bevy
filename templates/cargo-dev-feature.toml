@@ -1,0 +1,8 @@
+
+# Dev-only (Vibe IDE Bevy plugin, dev-setup): the dev, run and dx targets
+# turn it on; release and web builds don't. Dynamic linking for fast
+# rebuilds, hot patching (it also pins subsecond, and so the dx version, in
+# Cargo.lock), and the Bevy Remote Protocol with bevy_brp_extras for
+# Claude's tools (src/dev_tools.rs).
+[features]
+dev = ["bevy/dynamic_linking", "bevy/bevy_remote", "bevy/hotpatching", "dep:bevy_brp_extras"]

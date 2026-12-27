@@ -308,6 +308,41 @@ ExpectFail 'build refuses a bad binary'
 Run @('web', $devp)
 ExpectFail 'web is only for the container'
 
+# --- dev-setup ---
+$sp = Join-Path $tmp 'setup game'
+New-Item -ItemType Directory -Path (Join-Path $sp 'src') | Out-Null
+$before = "[package]`r`nname = `"my-game`"`r`nversion = `"0.1.0`"`r`n`r`n[dependencies]`r`nbevy = `"0.20`""
+[IO.File]::WriteAllText((Join-Path $sp 'Cargo.toml'), $before)
+[IO.File]::WriteAllText((Join-Path $sp 'src\main.rs'), "fn main() {}`r`n")
+Copy-Item -LiteralPath (Join-Path $game 'Cargo.lock') -Destination (Join-Path $sp 'Cargo.lock')
+Run @('dev-setup', $sp)
+ExpectOk 'dev-setup'
+if (Test-Path -LiteralPath (Join-Path $sp '.cargo\config.toml')) { Pass } else { Fail 'dev-setup writes .cargo\config.toml' }
+if (Test-Path -LiteralPath (Join-Path $sp 'src\dev_tools.rs')) { Pass } else { Fail 'dev-setup writes src\dev_tools.rs' }
+$toml = [IO.File]::ReadAllText((Join-Path $sp 'Cargo.toml'))
+if ($toml.StartsWith($before + "`r`n")) { Pass } else { Fail "dev-setup keeps Cargo.toml's start: $toml" }
+foreach ($want in @('[profile.dev]', '[profile.dev.package."*"]', '[dependencies.bevy_brp_extras]', '[features]', 'dev = ["bevy/dynamic_linking"')) {
+    if ($toml.Contains($want)) { Pass } else { Fail "dev-setup adds $want" }
+}
+if (-not ($toml -match "[^`r]`n")) { Pass } else { Fail 'dev-setup keeps CRLF line endings' }
+ExpectOut 'dev-setup says what to add to main.rs' 'mod dev_tools;'
+
+$after = $toml
+[IO.File]::WriteAllText((Join-Path $sp '.cargo\config.toml'), '// mine')
+Run @('dev-setup', $sp)
+ExpectOk 'dev-setup again'
+if ([IO.File]::ReadAllText((Join-Path $sp 'Cargo.toml')) -ceq $after) { Pass } else { Fail 'dev-setup again leaves Cargo.toml alone' }
+if ([IO.File]::ReadAllText((Join-Path $sp '.cargo\config.toml')) -ceq '// mine') { Pass } else { Fail 'dev-setup never overwrites .cargo\config.toml' }
+ExpectOut 'dev-setup again' 'Cargo.toml has a dev feature: make sure it has these'
+
+$sp2 = Join-Path $tmp 'setup2'
+New-Item -ItemType Directory -Path (Join-Path $sp2 'src') | Out-Null
+[IO.File]::WriteAllText((Join-Path $sp2 'Cargo.toml'), "[package]`nname = `"g`"`nversion = `"0.1.0`"`n`n[dependencies]`nbevy = `"0.20`"`n`n[features]`ndefault = []`n")
+Run @('dev-setup', $sp2)
+ExpectOk 'dev-setup with a [features] table'
+if (@(Get-Content -LiteralPath (Join-Path $sp2 'Cargo.toml') | Where-Object { $_ -eq '[features]' }).Count -eq 1) { Pass } else { Fail "dev-setup doesn't add a second [features]" }
+ExpectOut 'dev-setup with [features]' 'add this line to it'
+
 # --- check-deps ---
 Run @('check-deps')
 ExpectFail 'check-deps without Visual Studio'

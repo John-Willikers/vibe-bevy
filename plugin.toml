@@ -132,3 +132,16 @@ run = "sh {plugin_dir}/scripts/bevy.sh web {worktree} {target.binary} {target.ca
 defaults = { binary = "auto", cargo_profile = "dev" }
 ports = [{ port = 4000, label = "Game" }]
 suggest = "web"
+
+# ▶ Run, on the desktop: the fast-compile setup, written into the worktree
+# for you to review and commit (like Unity's git-setup): .cargo/config.toml
+# (a fast linker), [profile.dev] opt-level 1 with opt-level 3 for
+# dependencies, a `dev` feature (bevy/dynamic_linking, bevy/bevy_remote,
+# bevy/hotpatching, bevy_brp_extras) and src/dev_tools.rs. It never
+# overwrites a file: what it can't add safely, it prints.
+[[run_module]]
+name = "bevy-dev-setup"
+describe = "Add the fast-compile setup and the dev feature (BRP for Claude), to review and commit"
+run_on = "host"
+run = { unix = "sh {plugin_dir}/scripts/bevy.sh dev-setup {worktree}", windows = "powershell -NoProfile -ExecutionPolicy Bypass -File {plugin_dir}\\scripts\\bevy.ps1 dev-setup {worktree}" }
+suggest = "dev-setup"

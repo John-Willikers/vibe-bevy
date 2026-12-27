@@ -458,6 +458,56 @@ python3|$repo/scripts/web_serve.py|4000|$out_dir|"
   extra_env=""
 fi
 
+# --- dev-setup ---
+sp="$tmp/setup game"
+mkdir -p "$sp/src"
+printf '[package]\nname = "my-game"\nversion = "0.1.0"\n\n[dependencies]\nbevy = "0.20"' > "$sp/Cargo.toml"
+printf 'fn main() {}\n' > "$sp/src/main.rs"
+cp "$game/Cargo.lock" "$sp/Cargo.lock"
+cp "$sp/Cargo.toml" "$tmp/setup-before.toml"
+run dev-setup "$sp"
+expect_ok "dev-setup"
+cmp -s "$sp/.cargo/config.toml" "$repo/templates/cargo-config.toml" && pass || fail "dev-setup writes .cargo/config.toml"
+cmp -s "$sp/src/dev_tools.rs" "$repo/templates/dev_tools.rs" && pass || fail "dev-setup writes src/dev_tools.rs"
+want_toml=$(cat "$tmp/setup-before.toml"; printf '\n'; cat "$repo/templates/cargo-profiles.toml" "$repo/templates/cargo-brp-extras.toml" "$repo/templates/cargo-dev-feature.toml")
+[ "$(cat "$sp/Cargo.toml")" = "$want_toml" ] && pass || fail "dev-setup appends the profiles, bevy_brp_extras and the dev feature: $(cat "$sp/Cargo.toml")"
+expect_out "dev-setup says what to add to main.rs" "mod dev_tools;"
+expect_out "dev-setup" "Review the changes (git diff)"
+
+# Again: nothing is overwritten or added twice; it says what to check.
+cp "$sp/Cargo.toml" "$tmp/setup-after.toml"
+echo "// mine" > "$sp/.cargo/config.toml"
+printf 'mod dev_tools;\nfn main() {}\n' > "$sp/src/main.rs"
+run dev-setup "$sp"
+expect_ok "dev-setup again"
+cmp -s "$sp/Cargo.toml" "$tmp/setup-after.toml" && pass || fail "dev-setup again leaves Cargo.toml alone"
+[ "$(cat "$sp/.cargo/config.toml")" = "// mine" ] && pass || fail "dev-setup never overwrites .cargo/config.toml"
+expect_out "dev-setup again" ".cargo/config.toml exists"
+expect_out "dev-setup again" "Cargo.toml has a dev feature: make sure it has these"
+case $out in *"mod dev_tools;  and"*) fail "dev-setup asks for main.rs lines already there" ;; *) pass ;; esac
+
+# A [features] table without dev: print the line, don't add a second table.
+sp2="$tmp/setup2"
+mkdir -p "$sp2/src"
+printf '[package]\nname = "g"\nversion = "0.1.0"\n\n[dependencies]\nbevy = "0.20"\n\n[features]\ndefault = []\n\n[profile.release]\nlto = true\n' > "$sp2/Cargo.toml"
+run dev-setup "$sp2"
+expect_ok "dev-setup with a [features] table"
+[ "$(grep -c '^\[features\]' "$sp2/Cargo.toml")" = 1 ] && pass || fail "dev-setup doesn't add a second [features]"
+expect_out "dev-setup with [features]" "add this line to it"
+grep -q '^\[profile.dev\]' "$sp2/Cargo.toml" && pass || fail "dev-setup adds [profile.dev] next to [profile.release]"
+
+# Another Bevy: the BRP parts are left to the user.
+sp3="$tmp/setup3"
+mkdir -p "$sp3/src"
+printf '[package]\nname = "g"\nversion = "0.1.0"\n\n[dependencies]\nbevy = "0.19"\n' > "$sp3/Cargo.toml"
+lock "$sp3/Cargo.lock" bevy 0.19.2
+run dev-setup "$sp3"
+expect_out "dev-setup with Bevy 0.19" "This setup is for Bevy 0.20"
+grep -q 'bevy_brp_extras' "$sp3/Cargo.toml" && fail "dev-setup adds bevy_brp_extras 0.24 for Bevy 0.19" || pass
+
+run dev-setup "$tmp/home"
+expect_fail "dev-setup outside a Cargo project"
+
 # Git Bash on Windows: the PowerShell script does it.
 extra_env="OS=Windows_NT"
 run dx-check

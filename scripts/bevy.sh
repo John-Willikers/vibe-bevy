@@ -15,6 +15,7 @@
 #   bevy.sh run <project> [binary] [features]
 #                                       Run: cargo run with the dev feature
 #   bevy.sh build <project> [binary]    Run: cargo build --release
+#   bevy.sh dev-setup <project>         Run: fast compiles + the dev feature (a diff)
 #   bevy.sh web <project> [binary] [profile]
 #                                       Run (container): wasm build, served on 4000
 #
@@ -507,8 +508,103 @@ cmd_web() {
   exec python3 "$plugin_dir/scripts/web_serve.py" "$web_port" "$out"
 }
 
+# Whether TOML file $1 has a table header matching extended regex $2 (the
+# part between the brackets).
+has_table() {
+  tr -d '\r' < "$1" | grep -Eq "^[[:space:]]*\[$2\][[:space:]]*(#.*)?$"
+}
+
+# Append template $1 to file $2 (after a line break if it lacks one).
+append() {
+  [ -z "$(tail -c 1 "$2")" ] || printf '\n' >> "$2"
+  cat "$1" >> "$2"
+}
+
+# Print template $1 indented, as what to add by hand.
+show() {
+  sed 's/^/    /' "$1"
+}
+
+# Run (desktop): the fast-compile and dev-feature setup, written into the
+# worktree as a diff to review. Existing files are never overwritten, and
+# Cargo.toml only gets tables it doesn't have; anything else is printed
+# for you to add.
+cmd_dev_setup() {
+  p=${1:?usage: bevy.sh dev-setup <project>}
+  need_project "$p"
+  cd "$p" || exit 1
+  t="$plugin_dir/templates"
+  manual=0
+
+  if [ -e .cargo/config.toml ]; then
+    say ".cargo/config.toml exists: add what it lacks of this (fast linking):"
+    show "$t/cargo-config.toml"
+    manual=1
+  else
+    mkdir -p .cargo && cp "$t/cargo-config.toml" .cargo/config.toml || exit 1
+    say "Created .cargo/config.toml (fast linking)"
+  fi
+
+  if has_table Cargo.toml 'profile\.dev' || has_table Cargo.toml 'profile\.dev\.package\."\*"'; then
+    say "Cargo.toml has [profile.dev] settings: make sure it has these:"
+    show "$t/cargo-profiles.toml"
+    manual=1
+  else
+    append "$t/cargo-profiles.toml" Cargo.toml
+    say "Cargo.toml: added [profile.dev] opt-level = 1 and opt-level = 3 for dependencies"
+  fi
+
+  bevy=""
+  [ -f Cargo.lock ] && bevy=$(lock_version Cargo.lock bevy)
+  case $bevy in
+    ''|0.20.*) brp_ok=1 ;;
+    *) brp_ok=0 ;;
+  esac
+  if [ "$brp_ok" = 0 ]; then
+    say "This setup is for Bevy 0.20 (Cargo.lock has $bevy): add a \`dev\` feature with bevy/dynamic_linking, bevy/bevy_remote and bevy/hotpatching, and the bevy_brp_extras for your Bevy (https://github.com/natepiano/bevy_brp), by hand."
+    manual=1
+  else
+    if grep -q 'bevy_brp_extras' Cargo.toml; then
+      say "Cargo.toml already has bevy_brp_extras: make sure it is optional = true (the dev feature turns it on)."
+    else
+      append "$t/cargo-brp-extras.toml" Cargo.toml
+      say "Cargo.toml: added bevy_brp_extras 0.24 (optional)"
+    fi
+    if ! has_table Cargo.toml features; then
+      append "$t/cargo-dev-feature.toml" Cargo.toml
+      say "Cargo.toml: added the dev feature (dynamic linking, BRP, hot patching)"
+    elif has_feature Cargo.toml dev; then
+      say "Cargo.toml has a dev feature: make sure it has these:"
+      grep '^dev = ' "$t/cargo-dev-feature.toml" | sed 's/^/    /'
+      manual=1
+    else
+      say "Cargo.toml has a [features] table: add this line to it:"
+      grep '^dev = ' "$t/cargo-dev-feature.toml" | sed 's/^/    /'
+      manual=1
+    fi
+  fi
+
+  if [ -e src/dev_tools.rs ]; then
+    say "src/dev_tools.rs exists: it should add bevy_brp_extras::BrpExtrasPlugin under #[cfg(feature = \"dev\")], like:"
+    show "$t/dev_tools.rs"
+    manual=1
+  elif [ -d src ]; then
+    cp "$t/dev_tools.rs" src/dev_tools.rs || exit 1
+    say "Created src/dev_tools.rs (DevToolsPlugin: BRP for Claude, with the dev feature)"
+  fi
+  if ! grep -q 'dev_tools' src/main.rs 2>/dev/null; then
+    say "Add to src/main.rs:  mod dev_tools;  and, on the App,  .add_plugins(dev_tools::DevToolsPlugin)"
+    manual=1
+  fi
+
+  say ""
+  say "Review the changes (git diff), then commit them. Run dev for the hot-patched loop."
+  [ "$manual" = 0 ] || say "Some steps above need you (or Claude) to finish them by hand."
+}
+
 case "${1:-}" in
   check-deps) cmd_check_deps ;;
+  dev-setup) shift; not_on_windows; cmd_dev_setup "$@" ;;
   dx-check) cmd_dx_check ;;
   dx-install) cmd_dx_install ;;
   brp-check) cmd_brp_check ;;
@@ -517,5 +613,5 @@ case "${1:-}" in
   run) shift; not_on_windows; cmd_run "$@" ;;
   build) shift; not_on_windows; cmd_build "$@" ;;
   web) shift; cmd_web "$@" ;;
-  *) die "usage: bevy.sh check-deps|dx-check|dx-install|brp-check|brp-install|dev <project> [bin] [features]|run <project> [bin] [features]|build <project> [bin]|web <project> [bin] [profile]" ;;
+  *) die "usage: bevy.sh check-deps|dx-check|dx-install|brp-check|brp-install|dev-setup <project>|dev <project> [bin] [features]|run <project> [bin] [features]|build <project> [bin]|web <project> [bin] [profile]" ;;
 esac

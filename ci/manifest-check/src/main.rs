@@ -14,6 +14,7 @@ const SUGGESTED: &[(&str, &str, RunOn)] = &[
     ("run", "bevy-run", RunOn::Host),
     ("build", "bevy-build", RunOn::Host),
     ("web", "bevy-web", RunOn::Server),
+    ("dev-setup", "bevy-dev-setup", RunOn::Host),
 ];
 
 /// Targets with parameters, as a project's .vibe/run.toml would have them.

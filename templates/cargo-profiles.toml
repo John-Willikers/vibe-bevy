@@ -1,0 +1,9 @@
+
+# Fast dev builds (Vibe IDE Bevy plugin, dev-setup): a little optimization
+# for your code, full optimization for dependencies (Bevy itself), which
+# are built once.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
