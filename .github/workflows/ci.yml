@@ -22,3 +22,24 @@ jobs:
           workspaces: ci/manifest-check
       - name: Load the manifest and plan the Run targets
         run: cargo run --locked --manifest-path ci/manifest-check/Cargo.toml
+
+  # scripts/bevy.sh against a fake `cargo` and `dx`.
+  scripts-unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: bevy.sh tests
+        run: sh tests/bevy_sh_test.sh
+
+  # scripts/bevy.ps1 against a fake `cargo` and `dx`, in Windows PowerShell 5.1.
+  scripts-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: bevy.ps1 tests
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\bevy_ps1_test.ps1; exit $LASTEXITCODE

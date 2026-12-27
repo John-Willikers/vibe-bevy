@@ -27,6 +27,24 @@ fn check(dir: &Path) -> Result<(), String> {
 
     ensure(m.name == "bevy", "the plugin is named `bevy`")?;
     ensure(m.detect.files == ["Cargo.toml"], "[detect] files = [\"Cargo.toml\"]")?;
+    let ids: Vec<_> = m.requires.iter().map(|r| r.id.as_str()).collect();
+    ensure(
+        ids == ["rust", "build-tools", "dx", "bevy-brp-mcp"],
+        "requires rust, build-tools, dx and bevy-brp-mcp",
+    )?;
+    for r in &m.requires {
+        ensure(
+            r.install.windows.is_some() && r.install.macos.is_some() && r.install.linux.is_some(),
+            &format!("requirement {} installs on every OS", r.id),
+        )?;
+    }
+    for id in ["dx", "bevy-brp-mcp"] {
+        let r = m.requires.iter().find(|r| r.id == id).unwrap();
+        ensure(
+            r.after.iter().any(|a| a == "rust"),
+            &format!("requirement {id} waits for rust"),
+        )?;
+    }
     println!("ok");
     Ok(())
 }

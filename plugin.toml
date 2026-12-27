@@ -18,3 +18,60 @@ homepage = "https://github.com/John-Willikers/vibe-bevy"
 # checks and the skill look for a `bevy` dependency).
 [detect]
 files = ["Cargo.toml"]
+
+# Rust itself (rustup, with the stable toolchain).
+[[requires]]
+id = "rust"
+label = "Rust (rustup and cargo)"
+check = ["cargo", "--version"]
+install.windows = "winget install --id Rustlang.Rustup --exact --source winget --accept-package-agreements --accept-source-agreements"
+install.macos = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"
+install.linux = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"
+
+# What Rust links with, and the system libraries Bevy's audio, input and
+# windowing use: the MSVC Build Tools (C++ workload) on Windows, the Xcode
+# Command Line Tools on macOS, a C compiler, pkg-config and the ALSA, udev,
+# Wayland and xkbcommon headers on Linux (plus clang and lld for linking).
+# PowerShell on Windows, sh elsewhere: whichever runs here.
+[[requires]]
+id = "build-tools"
+label = "C++ build tools and system libraries"
+any_of = [
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/bevy.ps1", "check-deps"],
+  ["sh", "scripts/bevy.sh", "check-deps"],
+]
+install.windows = 'winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --accept-package-agreements --accept-source-agreements --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"'
+install.macos = "xcode-select --install"
+install.linux = "sudo apt-get install -y clang lld pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev"
+
+# The Dioxus CLI (dx) runs the hot-patched dev loop. It must be the version
+# of the `subsecond` crate the projects' Bevy pulls in (their Cargo.lock,
+# from VIBE_PROJECTS): the helper reads it and installs that one
+# (prebuilt with cargo-binstall when there is one, else from source).
+[[requires]]
+id = "dx"
+label = "Dioxus CLI (dx), for hot patching"
+any_of = [
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/bevy.ps1", "dx-check"],
+  ["sh", "scripts/bevy.sh", "dx-check"],
+]
+install.windows = "& ./scripts/bevy.ps1 dx-install"
+install.macos = "sh scripts/bevy.sh dx-install"
+install.linux = "sh scripts/bevy.sh dx-install"
+action = "Install dx"
+after = ["rust", "build-tools"]
+
+# bevy_brp_mcp: Claude's MCP server for the running game (the Bevy Remote
+# Protocol), in the version made for the projects' Bevy (Bevy 0.20: 0.24.x).
+[[requires]]
+id = "bevy-brp-mcp"
+label = "bevy_brp_mcp (Claude's tools for the running game)"
+any_of = [
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/bevy.ps1", "brp-check"],
+  ["sh", "scripts/bevy.sh", "brp-check"],
+]
+install.windows = "& ./scripts/bevy.ps1 brp-install"
+install.macos = "sh scripts/bevy.sh brp-install"
+install.linux = "sh scripts/bevy.sh brp-install"
+action = "Install bevy_brp_mcp"
+after = ["rust", "build-tools"]
