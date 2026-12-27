@@ -14,5 +14,5 @@ publish = false
 [workspace]
 
 [dependencies]
-vibe-plugin = { git = "https://github.com/John-Willikers/vibe-ide", rev = "a6629d454eae10ae197cb618ebc9481adec6a44c" }
-vibe-run = { git = "https://github.com/John-Willikers/vibe-ide", rev = "a6629d454eae10ae197cb618ebc9481adec6a44c" }
+vibe-plugin = { git = "https://github.com/John-Willikers/vibe-ide", rev = "95fceab7aec86e22deed6b4856a4ee4a02b915ca" }
+vibe-run = { git = "https://github.com/John-Willikers/vibe-ide", rev = "95fceab7aec86e22deed6b4856a4ee4a02b915ca" }
