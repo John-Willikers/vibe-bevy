@@ -39,9 +39,9 @@ binary = "editor"             # default "auto": the package's default binary
 cargo_features = "dev,inspector"  # default "auto": `dev` when Cargo.toml has it
 
 [[target]]
-name = "web-release"
+name = "web-dev"
 module = "bevy-web"
-cargo_profile = "release"     # default "dev"
+cargo_profile = "dev"         # default "release" (dev: faster builds, ~400 MB wasm)
 ```
 
 ## Hot patching: what it can and can't change

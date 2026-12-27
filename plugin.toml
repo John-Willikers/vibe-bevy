@@ -121,7 +121,7 @@ suggest = "build"
 # dir live in the project's run cache (/cache), so Bevy isn't rebuilt from
 # scratch on every run. No hot patching on the web: each edit is a rerun
 # (rebuild) and a page reload. `cargo_profile` is the Cargo profile
-# ("dev", or "release" for a smaller, faster game that builds slower);
+# ("release", the default; "dev" builds faster but makes a ~400 MB wasm);
 # `binary` as for bevy-dev.
 [[run_module]]
 name = "bevy-web"
@@ -129,7 +129,7 @@ describe = "Web build (wasm) served from a container, played in the browser"
 run_on = "server"
 image = "rust:1-bookworm"
 run = "sh {plugin_dir}/scripts/bevy.sh web {worktree} {target.binary} {target.cargo_profile}"
-defaults = { binary = "auto", cargo_profile = "dev" }
+defaults = { binary = "auto", cargo_profile = "release" }
 ports = [{ port = 4000, label = "Game" }]
 suggest = "web"
 

@@ -31,9 +31,9 @@ module = "bevy-build"
 binary = "editor"
 
 [[target]]
-name = "web-release"
+name = "web-dev"
 module = "bevy-web"
-cargo_profile = "release"
+cargo_profile = "dev"
 "#;
 
 fn main() -> ExitCode {

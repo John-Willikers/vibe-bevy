@@ -91,7 +91,7 @@ if [ "$1" = --version ]; then
   exit 0
 fi
 printf '%s|' wasm-bindgen "$@" >> "$CARGO_LOG"; printf '\n' >> "$CARGO_LOG"
-echo js > "$5/game.js"
+echo js > "$6/game.js"
 exit 0
 EOF
 cat > "$tmp/bin/python3" <<'EOF'
@@ -430,7 +430,7 @@ if [ -n "$extra_env" ]; then
   expect_log "web adds the target, builds, installs the lock's wasm-bindgen, binds and serves" "rustup|target|add|wasm32-unknown-unknown|
 cargo|build|--target|wasm32-unknown-unknown|--profile|dev|--bin|my-game| BEVY_ASSET_ROOT=
 cargo|install|wasm-bindgen-cli|--version|0.2.131|--locked|
-wasm-bindgen|--target|web|--no-typescript|--out-dir|$out_dir|--out-name|game|$tmp/cache/target/wasm32-unknown-unknown/debug/my-game.wasm|
+wasm-bindgen|--target|web|--no-typescript|--remove-name-section|--out-dir|$out_dir|--out-name|game|$tmp/cache/target/wasm32-unknown-unknown/debug/my-game.wasm|
 python3|$repo/scripts/web_serve.py|4000|$out_dir|"
   [ -f "$out_dir/index.html" ] && pass || fail "web serves the template index.html"
   [ -f "$out_dir/assets/icon.png" ] && pass || fail "web serves the project's assets"
@@ -443,7 +443,7 @@ python3|$repo/scripts/web_serve.py|4000|$out_dir|"
   run web "$game" my-game release
   expect_ok "web again, release"
   expect_log "web again installs nothing" "cargo|build|--target|wasm32-unknown-unknown|--profile|release|--bin|my-game| BEVY_ASSET_ROOT=
-wasm-bindgen|--target|web|--no-typescript|--out-dir|$out_dir|--out-name|game|$tmp/cache/target/wasm32-unknown-unknown/release/my-game.wasm|
+wasm-bindgen|--target|web|--no-typescript|--remove-name-section|--out-dir|$out_dir|--out-name|game|$tmp/cache/target/wasm32-unknown-unknown/release/my-game.wasm|
 python3|$repo/scripts/web_serve.py|4000|$out_dir|"
   grep -q mine "$out_dir/index.html" && pass || fail "web serves the project's own web/index.html"
   rm -rf "$game/web"

@@ -431,7 +431,7 @@ web_port=4000
 cmd_web() {
   p=${1:?usage: bevy.sh web <project> [bin] [profile]}
   bin=${2:-auto}
-  profile=${3:-dev}
+  profile=${3:-release}
   check_bin "$bin"
   printf '%s\n' "$profile" | grep -Eqx '[A-Za-z0-9_][A-Za-z0-9_-]*' || die "profile must be a Cargo profile like dev or release (got: $profile)."
   # Commands run in the session's own path of the worktree (the cache
@@ -495,7 +495,8 @@ cmd_web() {
   out="$CARGO_TARGET_DIR/web/$bin"
   rm -rf "$out"
   mkdir -p "$out" || exit 1
-  wasm-bindgen --target web --no-typescript --out-dir "$out" --out-name game "$wasm" || exit 1
+  # (No name section: it is half the size of a release build.)
+  wasm-bindgen --target web --no-typescript --remove-name-section --out-dir "$out" --out-name game "$wasm" || exit 1
   if [ -f web/index.html ]; then
     cp -R web/. "$out/"
   else
