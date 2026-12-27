@@ -45,6 +45,28 @@ fn check(dir: &Path) -> Result<(), String> {
             &format!("requirement {id} waits for rust"),
         )?;
     }
+    ensure(m.claude_plugin.as_deref() == Some("claude"), "claude_plugin = \"claude\"")?;
+
+    // The Claude plugin's files.
+    let claude = dir.join("claude");
+    for f in [".claude-plugin/plugin.json", ".mcp.json", "skills/bevy-project/SKILL.md"] {
+        ensure(claude.join(f).is_file(), &format!("claude/{f} exists"))?;
+    }
+    let pj = std::fs::read_to_string(claude.join(".claude-plugin/plugin.json"))
+        .map_err(|e| e.to_string())?;
+    ensure(
+        pj.contains("\"name\": \"vibe-bevy\""),
+        "claude/.claude-plugin/plugin.json is named vibe-bevy",
+    )?;
+    ensure(
+        pj.contains(&format!("\"version\": \"{}\"", m.version)),
+        "claude/.claude-plugin/plugin.json has plugin.toml's version",
+    )?;
+    let mcp = std::fs::read_to_string(claude.join(".mcp.json")).map_err(|e| e.to_string())?;
+    ensure(
+        mcp.contains("\"command\": \"bevy_brp_mcp\""),
+        "claude/.mcp.json runs bevy_brp_mcp",
+    )?;
     println!("ok");
     Ok(())
 }

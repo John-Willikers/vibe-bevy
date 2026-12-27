@@ -13,6 +13,8 @@ name = "bevy"
 version = "0.1.0"
 description = "Bevy game projects: a hot-patched dev loop on the desktop, the running game through BRP for Claude, and a web build on the server"
 homepage = "https://github.com/John-Willikers/vibe-bevy"
+# Top-level keys go before the first [table], or TOML puts them in that table.
+claude_plugin = "claude"
 
 # Every Bevy project is a Cargo project (so is every Rust project: the
 # checks and the skill look for a `bevy` dependency).
