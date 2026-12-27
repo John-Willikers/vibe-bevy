@@ -17,7 +17,7 @@ pass() { passed=$((passed + 1)); }
 # cc or pkg-config): symlinks in $tmp/sys.
 mkdir -p "$tmp/sys" "$tmp/bin" "$tmp/home" "$tmp/state"
 for t in sh awk sed grep tr sort head tail wc paste cat dirname basename uname printf env mkdir cp rm ln mv \
-  touch cut ls test expr sleep mktemp xargs find cmp diff chmod python3 git flock tee; do
+  touch cut ls test expr sleep mktemp xargs find cmp diff chmod git flock tee readlink; do
   p=$(command -v "$t" 2>/dev/null) && [ -n "$p" ] && ln -sf "$p" "$tmp/sys/$t"
 done
 
@@ -63,10 +63,43 @@ case "$1" in
   *)
     printf '%s|' cargo "$@" >> "$CARGO_LOG"
     printf ' BEVY_ASSET_ROOT=%s\n' "${BEVY_ASSET_ROOT:-}" >> "$CARGO_LOG"
+    # A wasm build makes <target dir>/wasm32-unknown-unknown/<debug|profile>/<bin>.wasm.
+    if [ "$1" = build ] && [ "${3:-}" = wasm32-unknown-unknown ]; then
+      d=$5; [ "$d" = dev ] && d=debug
+      mkdir -p "$CARGO_TARGET_DIR/wasm32-unknown-unknown/$d"
+      echo wasm > "$CARGO_TARGET_DIR/wasm32-unknown-unknown/$d/$7.wasm"
+    fi
     exit 0 ;;
 esac
 EOF
 chmod +x "$tmp/bin/cargo"
+
+# The web build's other tools: rustup (no wasm target until added),
+# wasm-bindgen ($tmp/state/wb holds its version once installed) and
+# python3, all logging to $CARGO_LOG like cargo.
+cat > "$tmp/bin/rustup" <<'EOF'
+#!/bin/sh
+[ "$1 $2 ${3:-}" = "target list --installed" ] && { cat "$FAKE_STATE/targets" 2>/dev/null; exit 0; }
+printf '%s|' rustup "$@" >> "$CARGO_LOG"; printf '\n' >> "$CARGO_LOG"
+[ "$1 $2" = "target add" ] && echo "$3" >> "$FAKE_STATE/targets"
+exit 0
+EOF
+cat > "$tmp/bin/wasm-bindgen" <<'EOF'
+#!/bin/sh
+if [ "$1" = --version ]; then
+  [ -f "$FAKE_STATE/wb" ] && echo "wasm-bindgen $(cat "$FAKE_STATE/wb")"
+  exit 0
+fi
+printf '%s|' wasm-bindgen "$@" >> "$CARGO_LOG"; printf '\n' >> "$CARGO_LOG"
+echo js > "$5/game.js"
+exit 0
+EOF
+cat > "$tmp/bin/python3" <<'EOF'
+#!/bin/sh
+printf '%s|' python3 "$@" >> "$CARGO_LOG"; printf '\n' >> "$CARGO_LOG"
+exit 0
+EOF
+chmod +x "$tmp/bin/rustup" "$tmp/bin/wasm-bindgen" "$tmp/bin/python3"
 
 log="$tmp/cargo.log"
 
@@ -322,6 +355,106 @@ if [ "$(uname -s)" = Linux ]; then
   run check-deps
   expect_ok "check-deps with everything"
   rm -f "$tmp/bin/cc" "$tmp/bin/pkg-config"
+  extra_env=""
+fi
+
+# --- dev ---
+vp="" extra_env="" tree=""
+fake_dx 0.7.10
+run dev "$game" auto auto
+expect_ok "dev without a dev feature"
+expect_out "dev without a dev feature" "No \`dev\` feature in Cargo.toml"
+expect_log "dev runs dx serve --hot-patch" "dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher| BEVY_ASSET_ROOT=$game"
+
+devp="$tmp/with dev"
+mkdir -p "$devp"
+printf '[package]\nname = "my-game"\nversion = "0.1.0"\n\n[dependencies]\nbevy = "0.20"\n\n[features]\ndefault = []\ndev = ["bevy/dynamic_linking"]\n\n[profile.dev]\nopt-level = 1\n' > "$devp/Cargo.toml"
+cp "$game/Cargo.lock" "$devp/Cargo.lock"
+run dev "$devp" auto auto
+expect_ok "dev with a dev feature"
+expect_log "dev adds the dev feature" "dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev| BEVY_ASSET_ROOT=$devp"
+
+run dev "$devp" editor "dev,inspector"
+expect_ok "dev with a binary and features"
+expect_log "dev with a binary and features" "dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev,inspector|--bin|editor| BEVY_ASSET_ROOT=$devp"
+
+run dev "$devp" auto none
+expect_log "dev with no extra features" "dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher| BEVY_ASSET_ROOT=$devp"
+
+for bad in "dev inspector" "dev;calc" "--all-features" "dev,"; do
+  run dev "$devp" auto "$bad"
+  expect_fail "dev refuses features \"$bad\""
+  expect_log "dev never runs dx with features \"$bad\"" ""
+done
+for bad in "--bin" "my game" "a/b"; do
+  run dev "$devp" "$bad" auto
+  expect_fail "dev refuses binary \"$bad\""
+  expect_log "dev never runs dx with binary \"$bad\"" ""
+done
+
+fake_dx 0.7.12
+run dev "$devp" auto auto
+expect_fail "dev with a dx that doesn't match"
+expect_out "dev with a dx that doesn't match" "press Install dx"
+expect_log "dev with a mismatched dx doesn't start it" ""
+rm -f "$tmp/bin/dx"
+run dev "$devp" auto auto
+expect_fail "dev without dx"
+expect_out "dev without dx" "dx (the Dioxus CLI) isn't installed"
+
+run dev "$tmp/home" auto auto
+expect_fail "dev in a folder without Cargo.toml"
+
+# --- run, build ---
+run run "$devp" auto auto
+expect_ok "run"
+expect_log "run" "cargo|run|--features|bevy/file_watcher,dev| BEVY_ASSET_ROOT="
+run run "$game" my-game auto
+expect_log "run without a dev feature, with a binary" "cargo|run|--features|bevy/file_watcher|--bin|my-game| BEVY_ASSET_ROOT="
+run build "$devp" auto
+expect_ok "build"
+expect_log "build" "cargo|build|--release| BEVY_ASSET_ROOT="
+expect_out "build" "target/release/"
+run build "$devp" "x;y"
+expect_fail "build refuses a bad binary"
+
+# --- web (as in the bevy-web container: cargo home and target dir given) ---
+mkdir -p "$game/assets"
+echo png > "$game/assets/icon.png"
+extra_env="CARGO_TARGET_DIR=$tmp/cache/target CARGO_HOME=$tmp/cache/cargo"
+case $tmp in *' '*) extra_env="" ;; esac
+if [ -n "$extra_env" ]; then
+  run web "$game" auto dev
+  expect_ok "web"
+  out_dir="$tmp/cache/target/web/my-game"
+  expect_log "web adds the target, builds, installs the lock's wasm-bindgen, binds and serves" "rustup|target|add|wasm32-unknown-unknown|
+cargo|build|--target|wasm32-unknown-unknown|--profile|dev|--bin|my-game| BEVY_ASSET_ROOT=
+cargo|install|wasm-bindgen-cli|--version|0.2.131|--locked|
+wasm-bindgen|--target|web|--no-typescript|--out-dir|$out_dir|--out-name|game|$tmp/cache/target/wasm32-unknown-unknown/debug/my-game.wasm|
+python3|$repo/scripts/web_serve.py|4000|$out_dir|"
+  [ -f "$out_dir/index.html" ] && pass || fail "web serves the template index.html"
+  [ -f "$out_dir/assets/icon.png" ] && pass || fail "web serves the project's assets"
+  [ "$(cat "$tmp/cache/target/.vibe-run-tree" 2>/dev/null)" = "$game" ] && pass || fail "web records the tree that built last"
+
+  # Second run: the target is there, wasm-bindgen too (the right version).
+  echo 0.2.131 > "$tmp/state/wb"
+  mkdir -p "$game/web"
+  echo '<html>mine</html>' > "$game/web/index.html"
+  run web "$game" my-game release
+  expect_ok "web again, release"
+  expect_log "web again installs nothing" "cargo|build|--target|wasm32-unknown-unknown|--profile|release|--bin|my-game| BEVY_ASSET_ROOT=
+wasm-bindgen|--target|web|--no-typescript|--out-dir|$out_dir|--out-name|game|$tmp/cache/target/wasm32-unknown-unknown/release/my-game.wasm|
+python3|$repo/scripts/web_serve.py|4000|$out_dir|"
+  grep -q mine "$out_dir/index.html" && pass || fail "web serves the project's own web/index.html"
+  rm -rf "$game/web"
+
+  run web "$game" auto "release;x"
+  expect_fail "web refuses a bad profile"
+  expect_log "web never builds with a bad profile" ""
+  lock "$evil/Cargo.lock" bevy 0.20.1 wasm-bindgen '0.2.131 --root /'
+  run web "$evil" auto dev
+  expect_fail "web refuses a malformed wasm-bindgen version"
+  expect_out "web refuses a malformed wasm-bindgen version" "Unrecognised wasm-bindgen version"
   extra_env=""
 fi
 

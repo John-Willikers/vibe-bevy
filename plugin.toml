@@ -77,3 +77,58 @@ install.macos = "sh scripts/bevy.sh brp-install"
 install.linux = "sh scripts/bevy.sh brp-install"
 action = "Install bevy_brp_mcp"
 after = ["rust", "build-tools"]
+
+# ▶ Run, on the desktop: the everyday loop. `dx serve --hot-patch` with the
+# bevy/hotpatching and bevy/file_watcher features and the project's `dev`
+# feature (BRP for Claude), BEVY_ASSET_ROOT set to the worktree: edits to
+# system bodies are patched into the running game and edited assets reload,
+# without a restart. `binary` picks a binary ("auto": the default one);
+# `cargo_features` lists the extra Cargo features ("auto": `dev` when
+# Cargo.toml has it; "none": no extra ones). (`bin`, `features` and
+# `profile` are Vibe IDE's own cargo target keys, so the names differ.)
+[[run_module]]
+name = "bevy-dev"
+describe = "Hot-patched dev loop (dx serve --hot-patch): system edits and assets reload live"
+run_on = "host"
+run = { unix = "sh {plugin_dir}/scripts/bevy.sh dev {worktree} {target.binary} {target.cargo_features}", windows = "powershell -NoProfile -ExecutionPolicy Bypass -File {plugin_dir}\\scripts\\bevy.ps1 dev {worktree} {target.binary} {target.cargo_features}" }
+defaults = { binary = "auto", cargo_features = "auto" }
+suggest = "dev"
+
+# ▶ Run, on the desktop: plain `cargo run` with bevy/file_watcher and the
+# `dev` feature, for when hot patching acts up. Assets still reload. Same
+# `binary` and `cargo_features` as bevy-dev.
+[[run_module]]
+name = "bevy-run"
+describe = "cargo run with the dev feature (assets reload; code changes need a rerun)"
+run_on = "host"
+run = { unix = "sh {plugin_dir}/scripts/bevy.sh run {worktree} {target.binary} {target.cargo_features}", windows = "powershell -NoProfile -ExecutionPolicy Bypass -File {plugin_dir}\\scripts\\bevy.ps1 run {worktree} {target.binary} {target.cargo_features}" }
+defaults = { binary = "auto", cargo_features = "auto" }
+suggest = "run"
+
+# ▶ Run, on the desktop: a release build (`cargo build --release`, without
+# the `dev` feature) into target/release/.
+[[run_module]]
+name = "bevy-build"
+describe = "Release build (cargo build --release) into target/release/"
+run_on = "host"
+run = { unix = "sh {plugin_dir}/scripts/bevy.sh build {worktree} {target.binary}", windows = "powershell -NoProfile -ExecutionPolicy Bypass -File {plugin_dir}\\scripts\\bevy.ps1 build {worktree} {target.binary}" }
+defaults = { binary = "auto" }
+suggest = "build"
+
+# ▶ Run, on the server (or a desktop with Docker): the game built for the
+# web (wasm32-unknown-unknown, wasm-bindgen in the Cargo.lock's version)
+# and served on port 4000, with a link in ▶ Run. cargo's home and target
+# dir live in the project's run cache (/cache), so Bevy isn't rebuilt from
+# scratch on every run. No hot patching on the web: each edit is a rerun
+# (rebuild) and a page reload. `cargo_profile` is the Cargo profile
+# ("dev", or "release" for a smaller, faster game that builds slower);
+# `binary` as for bevy-dev.
+[[run_module]]
+name = "bevy-web"
+describe = "Web build (wasm) served from a container, played in the browser"
+run_on = "server"
+image = "rust:1-bookworm"
+run = "sh {plugin_dir}/scripts/bevy.sh web {worktree} {target.binary} {target.cargo_profile}"
+defaults = { binary = "auto", cargo_profile = "dev" }
+ports = [{ port = 4000, label = "Game" }]
+suggest = "web"

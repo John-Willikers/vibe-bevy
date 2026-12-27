@@ -259,6 +259,55 @@ ExpectLog 'brp-install never runs cargo with it' ''
 Run @('brp-check') @{ VIBE_PROJECTS = $plain }
 ExpectOk 'brp-check with no Bevy project'
 
+# --- dev ---
+Set-FakeDx '0.7.10'
+Run @('dev', $game, 'auto', 'auto')
+ExpectOk 'dev without a dev feature'
+ExpectOut 'dev without a dev feature' 'No `dev` feature in Cargo.toml'
+ExpectLog 'dev runs dx serve --hot-patch' "dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher| BEVY_ASSET_ROOT=$game"
+
+$devp = Join-Path $tmp 'with dev'
+New-Item -ItemType Directory -Path $devp | Out-Null
+[IO.File]::WriteAllText((Join-Path $devp 'Cargo.toml'), "[package]`r`nname = `"my-game`"`r`nversion = `"0.1.0`"`r`n`r`n[dependencies]`r`nbevy = `"0.20`"`r`n`r`n[features]`r`ndefault = []`r`ndev = [`"bevy/dynamic_linking`"]`r`n")
+Copy-Item -LiteralPath (Join-Path $game 'Cargo.lock') -Destination (Join-Path $devp 'Cargo.lock')
+Run @('dev', $devp, 'auto', 'auto')
+ExpectOk 'dev with a dev feature'
+ExpectLog 'dev adds the dev feature' "dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev| BEVY_ASSET_ROOT=$devp"
+Run @('dev', $devp, 'editor', 'dev,inspector')
+ExpectLog 'dev with a binary and features' "dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev,inspector|--bin|editor| BEVY_ASSET_ROOT=$devp"
+foreach ($bad in @('dev inspector', 'dev&calc', '--all-features', 'dev,')) {
+    Run @('dev', $devp, 'auto', $bad)
+    ExpectFail "dev refuses features $bad"
+    ExpectLog "dev never runs dx with features $bad" ''
+}
+foreach ($bad in @('--bin', 'my game', 'a\b')) {
+    Run @('dev', $devp, $bad, 'auto')
+    ExpectFail "dev refuses binary $bad"
+    ExpectLog "dev never runs dx with binary $bad" ''
+}
+Set-FakeDx '0.7.12'
+Run @('dev', $devp, 'auto', 'auto')
+ExpectFail "dev with a dx that doesn't match"
+ExpectOut "dev with a dx that doesn't match" 'press Install dx'
+ExpectLog "dev with a mismatched dx doesn't start it" ''
+Remove-FakeDx
+Run @('dev', $devp, 'auto', 'auto')
+ExpectFail 'dev without dx'
+
+# --- run, build ---
+Run @('run', $devp, 'auto', 'auto')
+ExpectOk 'run'
+ExpectLog 'run' 'cargo|run|--features|bevy/file_watcher,dev| BEVY_ASSET_ROOT='
+Run @('run', $game, 'my-game', 'auto')
+ExpectLog 'run without a dev feature, with a binary' 'cargo|run|--features|bevy/file_watcher|--bin|my-game| BEVY_ASSET_ROOT='
+Run @('build', $devp, 'auto')
+ExpectOk 'build'
+ExpectLog 'build' 'cargo|build|--release| BEVY_ASSET_ROOT='
+Run @('build', $devp, 'x&y')
+ExpectFail 'build refuses a bad binary'
+Run @('web', $devp)
+ExpectFail 'web is only for the container'
+
 # --- check-deps ---
 Run @('check-deps')
 ExpectFail 'check-deps without Visual Studio'

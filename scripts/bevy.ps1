@@ -8,6 +8,15 @@
 #   bevy.ps1 brp-check                   Setup: is bevy_brp_mcp the version for
 #                                        the projects' Bevy?
 #   bevy.ps1 brp-install                 Setup: install it
+#   bevy.ps1 dev <project> [binary] [features]
+#                                        Run: dx serve --hot-patch
+#   bevy.ps1 run <project> [binary] [features]
+#                                        Run: cargo run with the dev feature
+#   bevy.ps1 build <project> [binary]    Run: cargo build --release
+#
+# `binary` is "auto" (the default binary) or a binary name; `features` is
+# "auto" (`dev` when Cargo.toml has it), "none" or a comma-separated list.
+# (The web target runs in a container: bevy.sh web.)
 #
 # The projects are the ones enabling the plugin ($env:VIBE_PROJECTS, joined
 # like PATH). Their Cargo.lock comes from the repository: only a
@@ -335,11 +344,111 @@ function Invoke-CheckDeps {
     Stop-Check "The MSVC C++ build tools aren't installed (Visual Studio Build Tools, Desktop development with C++)"
 }
 
+function Assert-Project {
+    if (-not $Project) { Fail "usage: bevy.ps1 $Command <project>" }
+    $toml = Join-Path $Project 'Cargo.toml'
+    if (-not (Test-Path -LiteralPath $toml -PathType Leaf)) { Fail "$Project is not a Cargo project (no Cargo.toml)." }
+    if (-not (Select-String -LiteralPath $toml -Pattern 'bevy' -Quiet)) { Write-Output "(Cargo.toml doesn't mention bevy: is this a Bevy project?)" }
+}
+
+# Whether Cargo.toml $Toml has a feature named $Name.
+function Test-Feature([string]$Toml, [string]$Name) {
+    $in = $false
+    foreach ($line in Get-Content -LiteralPath $Toml) {
+        $l = $line.Trim()
+        if ($l.StartsWith('[')) { $in = $l -match '^\[features\]\s*(#.*)?$'; continue }
+        if ($in -and $l -match '^"?([A-Za-z0-9_+-]+)"?\s*=' -and $Matches[1] -ceq $Name) { return $true }
+    }
+    return $false
+}
+
+# The extra Cargo features of a run: $Features is "auto" (the project's
+# `dev` feature, when it has one), "none", or a comma-separated list.
+function Get-Features([string]$Features) {
+    if (-not $Features -or $Features -eq 'auto') {
+        if (Test-Feature (Join-Path $Project 'Cargo.toml') 'dev') { return 'dev' }
+        Write-Output "(No ``dev`` feature in Cargo.toml: run dev-setup for Claude's BRP tools. Running without it.)" | Out-Host
+        return ''
+    }
+    if ($Features -eq 'none') { return '' }
+    if ($Features -cnotmatch '^[A-Za-z0-9_][A-Za-z0-9_+/-]*(,[A-Za-z0-9_][A-Za-z0-9_+/-]*)*$') {
+        Fail "features must be a comma-separated list of Cargo features like dev,my_feature (got: $Features)."
+    }
+    return $Features
+}
+
+# $Bin, checked: "auto" or a binary name.
+function Get-Bin([string]$Bin) {
+    if (-not $Bin) { return 'auto' }
+    if ($Bin -ne 'auto' -and $Bin -cnotmatch '^[A-Za-z0-9_][A-Za-z0-9_-]*$') { Fail "bin must be a binary name like my-game (got: $Bin)." }
+    return $Bin
+}
+
+# Run: the hot-patched dev loop. dx rebuilds the binary crate on save and
+# patches the running game; BEVY_ASSET_ROOT points the asset server (and
+# its file watcher) at the worktree's assets\.
+function Invoke-Dev {
+    $bin = Get-Bin $Arg1
+    $feats = Get-Features $Arg2
+    Assert-Project
+    if (-not (Test-Command 'dx')) { Fail "dx (the Dioxus CLI) isn't installed: install it in Settings > Server setup (Bevy plugin), or use run." }
+    $have = Get-DxVersion
+    $r = Get-Subsecond $Project 'check'
+    if ($r -and $r.State -eq 'ok' -and $have -ne $r.Version) {
+        Fail "dx $have doesn't match the subsecond $($r.Version) this project's Bevy hot-patches with: press Install dx in Settings > Server setup (Bevy plugin)."
+    }
+    $all = 'bevy/hotpatching,bevy/file_watcher'
+    if ($feats) { $all += ",$feats" }
+    $env:BEVY_ASSET_ROOT = $Project
+    Set-Location -LiteralPath $Project
+    Write-Output "Hot-patched dev loop: dx $have serve --hot-patch, features $all"
+    Write-Output 'Edits to system bodies are patched in; a changed system signature or struct needs a restart (run dev again).'
+    $a = @('serve', '--hot-patch', '--interactive', 'false', '--features', $all)
+    if ($bin -ne 'auto') { $a += @('--bin', $bin) }
+    & dx @a
+    exit $LASTEXITCODE
+}
+
+# Run: plain `cargo run`, with assets reloading.
+function Invoke-Run {
+    $bin = Get-Bin $Arg1
+    $feats = Get-Features $Arg2
+    Assert-Project
+    Assert-Cargo
+    $f = 'bevy/file_watcher'
+    if ($feats) { $f += ",$feats" }
+    Set-Location -LiteralPath $Project
+    $a = @('run', '--features', $f)
+    if ($bin -ne 'auto') { $a += @('--bin', $bin) }
+    & cargo @a
+    exit $LASTEXITCODE
+}
+
+# Run: a release build (no `dev` feature).
+function Invoke-Build {
+    $bin = Get-Bin $Arg1
+    Assert-Project
+    Assert-Cargo
+    Set-Location -LiteralPath $Project
+    $a = @('build', '--release')
+    if ($bin -ne 'auto') { $a += @('--bin', $bin) }
+    & cargo @a
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $t = 'target'
+    if ($env:CARGO_TARGET_DIR) { $t = $env:CARGO_TARGET_DIR }
+    Write-Output "Built in $t\release\ (ship it with the assets\ folder next to it)."
+    exit 0
+}
+
 switch ($Command) {
     'check-deps' { Invoke-CheckDeps }
     'dx-check' { Invoke-DxCheck }
     'dx-install' { Invoke-DxInstall }
     'brp-check' { Invoke-BrpCheck }
     'brp-install' { Invoke-BrpInstall }
-    default { Fail 'usage: bevy.ps1 check-deps|dx-check|dx-install|brp-check|brp-install' }
+    'dev' { Invoke-Dev }
+    'run' { Invoke-Run }
+    'build' { Invoke-Build }
+    'web' { Fail 'The web target runs in a container on the server (scripts/bevy.sh web).' }
+    default { Fail 'usage: bevy.ps1 check-deps|dx-check|dx-install|brp-check|brp-install|dev <project> [bin] [features]|run <project> [bin] [features]|build <project> [bin]' }
 }

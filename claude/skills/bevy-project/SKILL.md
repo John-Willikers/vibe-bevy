@@ -35,13 +35,13 @@ are keys of the target):
 [[target]]
 name = "dev-editor"           # another binary of the package
 module = "bevy-dev"
-bin = "editor"                # default "auto": the package's default binary
-features = "dev,inspector"    # default "auto": `dev` when Cargo.toml has it
+binary = "editor"             # default "auto": the package's default binary
+cargo_features = "dev,inspector"  # default "auto": `dev` when Cargo.toml has it
 
 [[target]]
 name = "web-release"
 module = "bevy-web"
-profile = "release"           # default "dev"
+cargo_profile = "release"     # default "dev"
 ```
 
 ## Hot patching: what it can and can't change

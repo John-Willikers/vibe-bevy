@@ -10,6 +10,16 @@
 #   bevy.sh brp-check                   Setup: is bevy_brp_mcp the version for
 #                                       the projects' Bevy?
 #   bevy.sh brp-install                 Setup: install it
+#   bevy.sh dev <project> [binary] [features]
+#                                       Run: dx serve --hot-patch (desktop)
+#   bevy.sh run <project> [binary] [features]
+#                                       Run: cargo run with the dev feature
+#   bevy.sh build <project> [binary]    Run: cargo build --release
+#   bevy.sh web <project> [binary] [profile]
+#                                       Run (container): wasm build, served on 4000
+#
+# `binary` is "auto" (the default binary) or a binary name; `features` is
+# "auto" (`dev` when Cargo.toml has it), "none" or a comma-separated list.
 #
 # The projects are the ones enabling the plugin ($VIBE_PROJECTS, joined like
 # PATH). Their Cargo.lock comes from the repository: only a well-formed
@@ -304,11 +314,208 @@ cmd_check_deps() {
   esac
 }
 
+need_project() {
+  [ -f "$1/Cargo.toml" ] || die "$1 is not a Cargo project (no Cargo.toml)."
+  grep -q 'bevy' "$1/Cargo.toml" || say "(Cargo.toml doesn't mention bevy: is this a Bevy project?)"
+}
+
+# Whether Cargo.toml $1 has a feature named $2.
+has_feature() {
+  tr -d '\r' < "$1" | awk -v want="$2" '
+    /^[[:space:]]*\[/ { in_features = ($0 ~ /^[[:space:]]*\[features\][[:space:]]*(#.*)?$/); next }
+    in_features { k = $0; sub(/^[[:space:]]*/, "", k); sub(/[[:space:]]*=.*$/, "", k); gsub(/"/, "", k); if (k == want) { found = 1 } }
+    END { exit !found }
+  '
+}
+
+# The extra Cargo features of a run: $2 is "auto" (the project's `dev`
+# feature, when it has one), "none", or a comma-separated list.
+features_for() {
+  case $2 in
+    auto)
+      if has_feature "$1/Cargo.toml" dev; then
+        say dev
+      else
+        say "(No \`dev\` feature in Cargo.toml: run ▶ dev-setup for Claude's BRP tools. Running without it.)" >&2
+      fi
+      ;;
+    none|'') ;;
+    *)
+      printf '%s\n' "$2" | grep -Eqx '[A-Za-z0-9_][A-Za-z0-9_+/-]*(,[A-Za-z0-9_][A-Za-z0-9_+/-]*)*' ||
+        die "features must be a comma-separated list of Cargo features like dev,my_feature (got: $2)."
+      say "$2"
+      ;;
+  esac
+}
+
+# Fails unless $1 is "auto" or a binary name.
+check_bin() {
+  [ "$1" = auto ] && return 0
+  printf '%s\n' "$1" | grep -Eqx '[A-Za-z0-9_][A-Za-z0-9_-]*' || die "bin must be a binary name like my-game (got: $1)."
+}
+
+# Run: the hot-patched dev loop. dx rebuilds the binary crate on save and
+# patches the running game; BEVY_ASSET_ROOT points the asset server (and
+# its file watcher) at the worktree's assets/.
+cmd_dev() {
+  p=${1:?usage: bevy.sh dev <project> [bin] [features]}
+  bin=${2:-auto}
+  feats=$(features_for "$p" "${3:-auto}") || exit 1
+  check_bin "$bin"
+  need_project "$p"
+  command -v dx >/dev/null 2>&1 || die "dx (the Dioxus CLI) isn't installed: install it in Settings > Server setup (Bevy plugin), or use ▶ run."
+  r=$(subsecond_of "$p" check)
+  have=$(dx_version)
+  case $r in
+    "ok "*)
+      [ "$have" = "${r#ok }" ] ||
+        die "dx $have doesn't match the subsecond ${r#ok } this project's Bevy hot-patches with: press Install dx in Settings > Server setup (Bevy plugin)."
+      ;;
+  esac
+  all="bevy/hotpatching,bevy/file_watcher${feats:+,$feats}"
+  BEVY_ASSET_ROOT=$p
+  export BEVY_ASSET_ROOT
+  cd "$p" || exit 1
+  say "Hot-patched dev loop: dx $have serve --hot-patch, features $all"
+  say "Edits to system bodies are patched in; a changed system signature or struct needs a restart (run dev again)."
+  set -- serve --hot-patch --interactive false --features "$all"
+  [ "$bin" = auto ] || set -- "$@" --bin "$bin"
+  exec dx "$@"
+}
+
+# Run: plain `cargo run`, with assets reloading.
+cmd_run() {
+  p=${1:?usage: bevy.sh run <project> [bin] [features]}
+  bin=${2:-auto}
+  feats=$(features_for "$p" "${3:-auto}") || exit 1
+  check_bin "$bin"
+  need_project "$p"
+  command -v cargo >/dev/null 2>&1 || die "Rust (cargo) isn't installed: install it in Settings > Server setup (Bevy plugin)."
+  cd "$p" || exit 1
+  set -- run --features "bevy/file_watcher${feats:+,$feats}"
+  [ "$bin" = auto ] || set -- "$@" --bin "$bin"
+  exec cargo "$@"
+}
+
+# Run: a release build (no `dev` feature).
+cmd_build() {
+  p=${1:?usage: bevy.sh build <project> [bin]}
+  bin=${2:-auto}
+  check_bin "$bin"
+  need_project "$p"
+  command -v cargo >/dev/null 2>&1 || die "Rust (cargo) isn't installed: install it in Settings > Server setup (Bevy plugin)."
+  cd "$p" || exit 1
+  set -- build --release
+  [ "$bin" = auto ] || set -- "$@" --bin "$bin"
+  cargo "$@" || exit $?
+  say "Built in ${CARGO_TARGET_DIR:-target}/release/ (ship it with the assets/ folder next to it)."
+}
+
+# The [package] name in Cargo.toml $1.
+package_name() {
+  tr -d '\r' < "$1" | awk '
+    /^[[:space:]]*\[/ { in_package = ($0 ~ /^[[:space:]]*\[package\][[:space:]]*(#.*)?$/); next }
+    in_package && /^[[:space:]]*name[[:space:]]*=/ { n = $0; sub(/^[^=]*=[[:space:]]*"/, "", n); sub(/".*$/, "", n); print n; exit }
+  '
+}
+
+# The port the web build is served on in its container (plugin.toml's
+# bevy-web `ports` publishes it).
+web_port=4000
+
+# Run (in a container on the server): build the game for the web and serve
+# it. cargo's home and target dir are in the project's run cache (/cache),
+# so Bevy is built once, not on every run; wasm-bindgen-cli is installed
+# there in the version the project's Cargo.lock has.
+cmd_web() {
+  p=${1:?usage: bevy.sh web <project> [bin] [profile]}
+  bin=${2:-auto}
+  profile=${3:-dev}
+  check_bin "$bin"
+  printf '%s\n' "$profile" | grep -Eqx '[A-Za-z0-9_][A-Za-z0-9_-]*' || die "profile must be a Cargo profile like dev or release (got: $profile)."
+  # Commands run in the session's own path of the worktree (the cache
+  # remembers which tree built last); $p is the same folder.
+  [ . -ef "$p" ] || cd "$p" || exit 1
+  [ -f Cargo.toml ] || die "$p is not a Cargo project (no Cargo.toml)."
+  command -v cargo >/dev/null 2>&1 || die "No cargo here: the bevy-web module runs in the rust image."
+  command -v python3 >/dev/null 2>&1 || die "No python3 here to serve the game: the bevy-web module runs in the rust:1-bookworm image."
+  if [ -d /cache ]; then
+    CARGO_HOME=${CARGO_HOME:-/cache/cargo}
+    CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/cache/target/bevy-web}
+  fi
+  CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/target}
+  export CARGO_HOME CARGO_TARGET_DIR
+  [ -z "${CARGO_HOME:-}" ] || PATH="$CARGO_HOME/bin:$PATH"
+  export PATH
+  if [ "$bin" = auto ]; then
+    bin=$(package_name Cargo.toml)
+    printf '%s\n' "$bin" | grep -Eqx '[A-Za-z0-9_][A-Za-z0-9_-]*' || die "Can't tell the binary's name from Cargo.toml: give the target a bin."
+  fi
+  case $profile in
+    dev) dir=debug ;;
+    *) dir=$profile ;;
+  esac
+
+  # Every session of the project shares the cache's target dir: one build
+  # at a time, and when another tree built last, refresh this tree's mtimes
+  # so cargo rebuilds what differs (as Vibe IDE's cargo module does).
+  mkdir -p "$CARGO_TARGET_DIR" || exit 1
+  exec 9>>"$CARGO_TARGET_DIR/.vibe-run.lock"
+  if command -v flock >/dev/null 2>&1; then flock 9; fi
+  if [ "$(cat "$CARGO_TARGET_DIR/.vibe-run-tree" 2>/dev/null)" != "$PWD" ]; then
+    { git ls-files -z -co --exclude-standard 2>/dev/null || find . -name target -prune -o -name .git -prune -o -type f -print0; } | xargs -0 -r touch -c || true
+    printf '%s\n' "$PWD" > "$CARGO_TARGET_DIR/.vibe-run-tree"
+  fi
+
+  if ! rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
+    say "Adding the wasm32-unknown-unknown target..."
+    rustup target add wasm32-unknown-unknown || exit 1
+  fi
+  say "Building $bin for the web ($profile profile; the first build of Bevy takes a while)..."
+  # No debug info: it makes a dev build's .wasm hundreds of MB for the
+  # browser to download, and the browser can't use it anyway.
+  pvar=$(printf '%s' "$profile" | tr 'a-z-' 'A-Z_')
+  eval "CARGO_PROFILE_${pvar}_DEBUG=false; export CARGO_PROFILE_${pvar}_DEBUG"
+  cargo build --target wasm32-unknown-unknown --profile "$profile" --bin "$bin" || exit 1
+  wasm="$CARGO_TARGET_DIR/wasm32-unknown-unknown/$dir/$bin.wasm"
+  [ -f "$wasm" ] || die "The build made no $wasm"
+
+  # wasm-bindgen-cli must be the version of the wasm-bindgen crate.
+  v=$(lock_version Cargo.lock wasm-bindgen)
+  case $? in
+    1) die "No wasm-bindgen in Cargo.lock: is this a Bevy project?" ;;
+    2) die "Unrecognised wasm-bindgen version in Cargo.lock." ;;
+  esac
+  have=$(wasm-bindgen --version 2>/dev/null | awk '{ print $2 }')
+  if [ "$have" != "$v" ]; then
+    say "Installing wasm-bindgen-cli $v (once per version, kept in the run cache)..."
+    cargo install wasm-bindgen-cli --version "$v" --locked || exit 1
+  fi
+  out="$CARGO_TARGET_DIR/web/$bin"
+  rm -rf "$out"
+  mkdir -p "$out" || exit 1
+  wasm-bindgen --target web --no-typescript --out-dir "$out" --out-name game "$wasm" || exit 1
+  if [ -f web/index.html ]; then
+    cp -R web/. "$out/"
+  else
+    cp "$plugin_dir/templates/web/index.html" "$out/index.html"
+  fi
+  [ -d assets ] && ln -s "$PWD/assets" "$out/assets"
+  # Done building: let another session build while this one serves.
+  exec 9>&-
+  say "Serving the game on port $web_port: open the Game link in ▶ Run. Edits need a rerun (rebuild) and a page reload."
+  exec python3 "$plugin_dir/scripts/web_serve.py" "$web_port" "$out"
+}
+
 case "${1:-}" in
   check-deps) cmd_check_deps ;;
   dx-check) cmd_dx_check ;;
   dx-install) cmd_dx_install ;;
   brp-check) cmd_brp_check ;;
   brp-install) cmd_brp_install ;;
-  *) die "usage: bevy.sh check-deps|dx-check|dx-install|brp-check|brp-install" ;;
+  dev) shift; not_on_windows; cmd_dev "$@" ;;
+  run) shift; not_on_windows; cmd_run "$@" ;;
+  build) shift; not_on_windows; cmd_build "$@" ;;
+  web) shift; cmd_web "$@" ;;
+  *) die "usage: bevy.sh check-deps|dx-check|dx-install|brp-check|brp-install|dev <project> [bin] [features]|run <project> [bin] [features]|build <project> [bin]|web <project> [bin] [profile]" ;;
 esac
