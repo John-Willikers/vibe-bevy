@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # plugin.toml loads with Vibe IDE's own loader (vibe_plugin::Plugin::load)
+  # and every Run target plans, at the vibe-ide commit pinned in
+  # ci/manifest-check/Cargo.toml.
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ci/manifest-check
+      - name: Load the manifest and plan the Run targets
+        run: cargo run --locked --manifest-path ci/manifest-check/Cargo.toml

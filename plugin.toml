@@ -1,0 +1,20 @@
+# The Bevy plugin for Vibe IDE (Bevy 0.20). It lives in its own repository,
+# https://github.com/John-Willikers/vibe-bevy, and is installed from there:
+# Settings > Plugins > Install. The format is docs/plugins.md in vibe-ide.
+#
+# On the desktop (a daemon on this computer), ▶ Run gets a hot-patched dev
+# loop (dx serve --hot-patch), a plain cargo run, a release build and a
+# fast-compile setup, all on the host. Connected to a remote server, ▶ Run
+# only offers `web`: a wasm build served from a container, with a link to
+# play it in the browser. Claude sessions get the running game through the
+# Bevy Remote Protocol (bevy_brp_mcp) and a skill with Bevy's conventions.
+schema = 1
+name = "bevy"
+version = "0.1.0"
+description = "Bevy game projects: a hot-patched dev loop on the desktop, the running game through BRP for Claude, and a web build on the server"
+homepage = "https://github.com/John-Willikers/vibe-bevy"
+
+# Every Bevy project is a Cargo project (so is every Rust project: the
+# checks and the skill look for a `bevy` dependency).
+[detect]
+files = ["Cargo.toml"]
