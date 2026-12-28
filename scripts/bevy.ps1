@@ -34,6 +34,16 @@ param(
 $ErrorActionPreference = 'Continue'
 $PluginDir = Split-Path -Parent $PSScriptRoot
 
+# A Windows verbatim path (\\?\C:\x, \\?\UNC\server\share) as a plain
+# one: Windows PowerShell 5.1's Join-Path can't take the \\?\ prefix, and
+# Vibe IDE can pass project paths that way.
+function ConvertFrom-Verbatim([string]$P) {
+    if ($P -match '^\\\\\?\\UNC\\(.+)$') { return '\\' + $Matches[1] }
+    if ($P -match '^\\\\\?\\([A-Za-z]:(\\.*)?)$') { return $Matches[1] }
+    return $P
+}
+if ($Project) { $Project = ConvertFrom-Verbatim $Project }
+
 function Fail([string]$Message) {
     [Console]::Error.WriteLine($Message)
     exit 1
@@ -85,7 +95,25 @@ function Get-LockVersion([string]$Lock, [string]$Name) {
 
 function Get-Projects {
     if (-not $env:VIBE_PROJECTS) { return @() }
-    return @($env:VIBE_PROJECTS -split ';' | Where-Object { $_ })
+    return @($env:VIBE_PROJECTS -split ';' | Where-Object { $_ } | ForEach-Object { ConvertFrom-Verbatim $_ })
+}
+
+# $Child in project $P, or a check failure naming $P when that path can't
+# be used (rather than taking the project for one without Bevy). Written to
+# the console: it's called inside expressions that capture the output.
+function Join-ProjectPath([string]$P, [string]$Child) {
+    $why = ''
+    try {
+        $r = Join-Path $P $Child -ErrorAction Stop
+    } catch {
+        $r = $null
+        $why = ": $($_.Exception.Message)"
+    }
+    if (-not $r) {
+        [Console]::Out.WriteLine("Can't use the project path $P$why")
+        exit 1
+    }
+    return $r
 }
 
 function Test-UsesBevy([string]$Lock) {
@@ -99,8 +127,8 @@ function Test-UsesBevy([string]$Lock) {
 # 'check'), as cargo would for an install. @{ State = 'ok' (Version) |
 # 'bad' | 'nolock' | 'unknown' }, or $null for a project without Bevy.
 function Get-Subsecond([string]$P, [string]$Mode) {
-    if (-not (Test-Path -LiteralPath (Join-Path $P 'Cargo.toml') -PathType Leaf)) { return $null }
-    $lock = Join-Path $P 'Cargo.lock'
+    if (-not (Test-Path -LiteralPath (Join-ProjectPath $P 'Cargo.toml') -PathType Leaf)) { return $null }
+    $lock = Join-ProjectPath $P 'Cargo.lock'
     $hasLock = Test-Path -LiteralPath $lock -PathType Leaf
     if ($hasLock) {
         $r = Get-LockVersion $lock 'subsecond'
@@ -246,9 +274,9 @@ function Get-BrpVersion {
 function Get-WantBrp {
     $bad = @(); $nolock = @(); $old = @(); $reqs = @{}
     foreach ($p in Get-Projects) {
-        $toml = Join-Path $p 'Cargo.toml'
+        $toml = Join-ProjectPath $p 'Cargo.toml'
         if (-not (Test-Path -LiteralPath $toml -PathType Leaf)) { continue }
-        $lock = Join-Path $p 'Cargo.lock'
+        $lock = Join-ProjectPath $p 'Cargo.lock'
         if (-not (Test-Path -LiteralPath $lock -PathType Leaf)) {
             if (Select-String -LiteralPath $toml -Pattern 'bevy' -Quiet) { $nolock += $p }
             continue

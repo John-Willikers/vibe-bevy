@@ -165,6 +165,11 @@ Set-FakeDx '0.7.10'
 Run @('dx-check') @{ VIBE_PROJECTS = "$game;$plain" }
 ExpectOk 'dx-check with the matching dx'
 ExpectOut 'dx-check' 'dx 0.7.10 (matches subsecond 0.7.10)'
+# Vibe IDE can pass Windows verbatim paths (\\?\C:\...).
+Run @('dx-check') @{ VIBE_PROJECTS = "\\?\$game;$plain" }
+ExpectOk 'dx-check with a verbatim project path'
+ExpectOut 'dx-check with a verbatim path' 'dx 0.7.10 (matches subsecond 0.7.10)'
+if (-not $script:out.Contains('Join-Path')) { Pass } else { Fail "dx-check with a verbatim path: $($script:out)" }
 
 Set-FakeDx '0.7.12'
 Run @('dx-check') @{ VIBE_PROJECTS = $game }
@@ -212,6 +217,11 @@ ExpectOut 'dx-install again' 'dx 0.7.10 is installed.'
 ExpectLog 'dx-install again installs nothing' ''
 
 Remove-FakeDx
+Run @('dx-install') @{ VIBE_PROJECTS = "\\?\$game" }
+ExpectOk 'dx-install with a verbatim project path'
+ExpectLog 'dx-install with a verbatim path' 'cargo|install|dioxus-cli|--version|0.7.10|--locked|'
+
+Remove-FakeDx
 Run @('dx-install') @{ VIBE_PROJECTS = $game; FAKE_BINSTALL = 'works' }
 ExpectOk 'dx-install with cargo-binstall'
 ExpectLog 'dx-install uses cargo-binstall' 'cargo|binstall|-y|dioxus-cli@0.7.10|'
@@ -239,6 +249,9 @@ Set-Content -LiteralPath (Join-Path $bin 'bevy_brp_mcp.cmd') -Encoding ASCII -Va
 Run @('brp-check') @{ VIBE_PROJECTS = $game }
 ExpectOk 'brp-check after brp-install'
 ExpectOut 'brp-check' "bevy_brp_mcp 0.24.9 (for the projects' Bevy: 0.24.x)"
+Run @('brp-check') @{ VIBE_PROJECTS = "\\?\$game" }
+ExpectOk 'brp-check with a verbatim project path'
+ExpectOut 'brp-check with a verbatim path' "bevy_brp_mcp 0.24.9 (for the projects' Bevy: 0.24.x)"
 
 [IO.File]::WriteAllText((Join-Path $state 'list'), "bevy_brp_mcp v0.22.10:`n    bevy_brp_mcp`n")
 Run @('brp-check') @{ VIBE_PROJECTS = $game }
@@ -273,6 +286,9 @@ Copy-Item -LiteralPath (Join-Path $game 'Cargo.lock') -Destination (Join-Path $d
 Run @('dev', $devp, 'auto', 'auto')
 ExpectOk 'dev with a dev feature'
 ExpectLog 'dev adds the dev feature' "dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev| BEVY_ASSET_ROOT=$devp"
+Run @('dev', "\\?\$devp", 'auto', 'auto')
+ExpectOk 'dev with a verbatim project path'
+ExpectLog 'dev with a verbatim path' "dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev| BEVY_ASSET_ROOT=$devp"
 Run @('dev', $devp, 'editor', 'dev,inspector')
 ExpectLog 'dev with a binary and features' "dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev,inspector|--bin|editor| BEVY_ASSET_ROOT=$devp"
 foreach ($bad in @('dev inspector', 'dev&calc', '--all-features', 'dev,')) {
@@ -342,6 +358,17 @@ Run @('dev-setup', $sp2)
 ExpectOk 'dev-setup with a [features] table'
 if (@(Get-Content -LiteralPath (Join-Path $sp2 'Cargo.toml') | Where-Object { $_ -eq '[features]' }).Count -eq 1) { Pass } else { Fail "dev-setup doesn't add a second [features]" }
 ExpectOut 'dev-setup with [features]' 'add this line to it'
+
+$sp3 = Join-Path $tmp 'setup verbatim'
+New-Item -ItemType Directory -Path (Join-Path $sp3 'src') | Out-Null
+[IO.File]::WriteAllText((Join-Path $sp3 'Cargo.toml'), $before)
+[IO.File]::WriteAllText((Join-Path $sp3 'src\main.rs'), "fn main() {}`r`n")
+Run @('dev-setup', "\\?\$sp3")
+ExpectOk 'dev-setup with a verbatim project path'
+if (Test-Path -LiteralPath (Join-Path $sp3 '.cargo\config.toml')) { Pass } else { Fail 'dev-setup with a verbatim path writes .cargo\config.toml' }
+if (Test-Path -LiteralPath (Join-Path $sp3 'src\dev_tools.rs')) { Pass } else { Fail 'dev-setup with a verbatim path writes src\dev_tools.rs' }
+if ([IO.File]::ReadAllText((Join-Path $sp3 'Cargo.toml')).Contains('[profile.dev]')) { Pass } else { Fail 'dev-setup with a verbatim path adds [profile.dev]' }
+ExpectOut 'dev-setup with a verbatim path' 'mod dev_tools;'
 
 # --- check-deps ---
 Run @('check-deps')
