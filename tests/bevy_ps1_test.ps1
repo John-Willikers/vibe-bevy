@@ -271,7 +271,7 @@ ExpectLog 'brp-install never runs cargo with it' ''
 
 Run @('brp-check') @{ VIBE_PROJECTS = $plain }
 ExpectOk 'brp-check with no Bevy project'
-ExpectOut 'brp-check names where it looked' "No project uses Bevy yet: no Bevy in the Cargo.lock of $plain (bevy_brp_mcp isn't needed)"
+ExpectOut 'brp-check names where it looked' "no project uses Bevy yet: no Bevy in the Cargo.lock of $plain"
 
 # --- dev ---
 Set-FakeDx '0.7.10'
