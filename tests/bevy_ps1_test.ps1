@@ -271,6 +271,7 @@ ExpectLog 'brp-install never runs cargo with it' ''
 
 Run @('brp-check') @{ VIBE_PROJECTS = $plain }
 ExpectOk 'brp-check with no Bevy project'
+ExpectOut 'brp-check names where it looked' "No project uses Bevy yet: no Bevy in the Cargo.lock of $plain (bevy_brp_mcp isn't needed)"
 
 # --- dev ---
 Set-FakeDx '0.7.10'
@@ -303,12 +304,29 @@ foreach ($bad in @('--bin', 'my game', 'a\b')) {
 }
 Set-FakeDx '0.7.12'
 Run @('dev', $devp, 'auto', 'auto')
-ExpectFail "dev with a dx that doesn't match"
-ExpectOut "dev with a dx that doesn't match" 'press Install dx'
-ExpectLog "dev with a mismatched dx doesn't start it" ''
+ExpectOk "dev with a dx that doesn't match"
+ExpectOut "dev with a dx that doesn't match" 'installing dx 0.7.10 first'
+ExpectLog 'dev installs the matching dx, then starts it' "cargo|install|dioxus-cli|--version|0.7.10|--locked|`ndx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev| BEVY_ASSET_ROOT=$devp"
 Remove-FakeDx
 Run @('dev', $devp, 'auto', 'auto')
-ExpectFail 'dev without dx'
+ExpectOk 'dev without dx'
+ExpectLog 'dev without dx installs it (not in VIBE_PROJECTS: a session worktree)' "cargo|install|dioxus-cli|--version|0.7.10|--locked|`ndx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev| BEVY_ASSET_ROOT=$devp"
+Remove-FakeDx
+Run @('dev', $devp, 'auto', 'auto') @{ FAKE_INSTALL_FAILS = '1' }
+ExpectFail 'dev when installing dx fails'
+ExpectOut 'dev when installing dx fails' "Couldn't install dx 0.7.10"
+$nosub = Join-Path $tmp 'no subsecond'
+New-Item -ItemType Directory -Path $nosub | Out-Null
+Copy-Item -LiteralPath (Join-Path $devp 'Cargo.toml') -Destination (Join-Path $nosub 'Cargo.toml')
+Write-Lock (Join-Path $nosub 'Cargo.lock') @('bevy', '0.20.1')
+Run @('dev', $nosub, 'auto', 'auto')
+ExpectFail "dev without dx when the version can't be told"
+ExpectOut "dev without dx when the version can't be told" "dx (the Dioxus CLI) isn't installed"
+ExpectLog 'dev resolves subsecond online, then gives up' 'cargo|tree|--features|bevy/hotpatching|-e|normal|-i|subsecond|--depth|0|'
+Write-Lock (Join-Path $nosub 'Cargo.lock') @('bevy', '0.20.1', 'subsecond', '0.7.10&calc')
+Run @('dev', $nosub, 'auto', 'auto')
+ExpectFail 'dev refuses a malformed subsecond'
+ExpectLog 'dev never installs a malformed version' ''
 
 # --- run, build ---
 Run @('run', $devp, 'auto', 'auto')

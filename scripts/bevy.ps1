@@ -116,6 +116,15 @@ function Join-ProjectPath([string]$P, [string]$Child) {
     return $r
 }
 
+# ": no Bevy in the Cargo.lock of <the projects' folders>", or '' without
+# projects: a check's "no project uses Bevy" says where it looked (the main
+# checkouts: a game only on a session branch isn't there yet).
+function Get-LookedIn {
+    $l = @(Get-Projects)
+    if ($l.Count -eq 0) { return '' }
+    return ': no Bevy in the Cargo.lock of ' + ($l -join ', ')
+}
+
 function Test-UsesBevy([string]$Lock) {
     return (@(Get-LockVersions $Lock 'bevy')).Count -gt 0
 }
@@ -198,7 +207,8 @@ function Invoke-DxCheck {
     if (-not $want) {
         # Nothing to match yet: not a failure (it's checked again when a
         # project is enabled).
-        if ($have) { Write-Output "dx $have (no project uses Bevy yet)" } else { Write-Output "No project uses Bevy yet (dx isn't needed)" }
+        $where = Get-LookedIn
+        if ($have) { Write-Output "dx $have (no project uses Bevy yet$where)" } else { Write-Output "No project uses Bevy yet$where (dx isn't needed; dev installs it)" }
         exit 0
     }
     if (-not $have) { Stop-Check "dx isn't installed: the projects need dx $want" }
@@ -221,23 +231,28 @@ function Invoke-DxInstall {
     Assert-Cargo
     $want = Get-WantDx 'install'
     if (-not $want) { Fail 'No project enabling the plugin uses Bevy: nothing to install.' }
-    if ((Get-DxVersion) -eq $want) {
-        Write-Output "dx $want is installed."
-        exit 0
+    Install-Dx $want
+    exit 0
+}
+
+# Install dx $Want (a checked version) unless `dx --version` already says it.
+function Install-Dx([string]$Want) {
+    if ((Get-DxVersion) -eq $Want) {
+        Write-Output "dx $Want is installed."
+        return
     }
     if (Test-Binstall) {
-        Write-Output "Installing dx $want (prebuilt, with cargo-binstall)..."
-        & cargo binstall -y "dioxus-cli@$want"
+        Write-Output "Installing dx $Want (prebuilt, with cargo-binstall)..."
+        & cargo binstall -y "dioxus-cli@$Want"
     }
-    if ((Get-DxVersion) -ne $want) {
-        Write-Output "Building dx $want from source: this takes 10 minutes or more (cargo install cargo-binstall makes it seconds next time)."
-        & cargo install dioxus-cli --version $want --locked
-        if ($LASTEXITCODE -ne 0) { Fail "Couldn't install dx $want." }
+    if ((Get-DxVersion) -ne $Want) {
+        Write-Output "Building dx $Want from source: this takes 10 minutes or more (cargo install cargo-binstall makes it seconds next time)."
+        & cargo install dioxus-cli --version $Want --locked
+        if ($LASTEXITCODE -ne 0) { Fail "Couldn't install dx $Want." }
     }
     $got = Get-DxVersion
-    if ($got -ne $want) { Fail "dx $want was installed, but ``dx --version`` says ${got}: is another dx first on the PATH?" }
-    Write-Output "dx $want is installed: done."
-    exit 0
+    if ($got -ne $Want) { Fail "dx $Want was installed, but ``dx --version`` says ${got}: is another dx first on the PATH?" }
+    Write-Output "dx $Want is installed: done."
 }
 
 # @{ Req; Shown }: the bevy_brp_mcp version for a Bevy version, as a cargo
@@ -303,7 +318,8 @@ function Invoke-BrpCheck {
     $want = Get-WantBrp
     $have = Get-BrpVersion
     if (-not $want) {
-        if ($have) { Write-Output "bevy_brp_mcp $have (no project uses Bevy yet)" } else { Write-Output "No project uses Bevy yet (bevy_brp_mcp isn't needed)" }
+        $where = Get-LookedIn
+        if ($have) { Write-Output "bevy_brp_mcp $have (no project uses Bevy yet$where)" } else { Write-Output "No project uses Bevy yet$where (bevy_brp_mcp isn't needed)" }
         exit 0
     }
     if (-not $have) {
@@ -420,12 +436,21 @@ function Invoke-Dev {
     $bin = Get-Bin $Arg1
     $feats = Get-Features $Arg2
     Assert-Project
-    if (-not (Test-Command 'dx')) { Fail "dx (the Dioxus CLI) isn't installed: install it in Settings > Server setup (Bevy plugin), or use run." }
-    $have = Get-DxVersion
-    $r = Get-Subsecond $Project 'check'
-    if ($r -and $r.State -eq 'ok' -and $have -ne $r.Version) {
-        Fail "dx $have doesn't match the subsecond $($r.Version) this project's Bevy hot-patches with: press Install dx in Settings > Server setup (Bevy plugin)."
+    # dx must be the subsecond version of this worktree's Bevy: install it
+    # when it's missing or another one (Settings only sees main checkouts).
+    $r = Get-Subsecond $Project 'install'
+    if ($r -and $r.State -eq 'ok') {
+        if ((Get-DxVersion) -ne $r.Version) {
+            Assert-Cargo
+            Write-Output "This project's Bevy hot-patches with subsecond $($r.Version): installing dx $($r.Version) first."
+            Install-Dx $r.Version
+        }
+    } elseif ($r -and $r.State -eq 'bad') {
+        Fail "Unrecognised subsecond version in $(Join-Path $Project 'Cargo.lock')."
+    } elseif (-not (Test-Command 'dx')) {
+        Fail "dx (the Dioxus CLI) isn't installed, and which version this project needs can't be told (no subsecond in Cargo.lock): build the project once, or use run."
     }
+    $have = Get-DxVersion
     $all = 'bevy/hotpatching,bevy/file_watcher'
     if ($feats) { $all += ",$feats" }
     $env:BEVY_ASSET_ROOT = $Project

@@ -10,7 +10,7 @@
 # Bevy Remote Protocol (bevy_brp_mcp) and a skill with Bevy's conventions.
 schema = 1
 name = "bevy"
-version = "0.1.1"
+version = "0.1.2"
 description = "Bevy game projects: a hot-patched dev loop on the desktop, the running game through BRP for Claude, and a web build on the server"
 homepage = "https://github.com/John-Willikers/vibe-bevy"
 # Top-level keys go before the first [table], or TOML puts them in that table.

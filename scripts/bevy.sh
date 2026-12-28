@@ -139,6 +139,14 @@ want_dx() {
   fi
 }
 
+# ": no Bevy in <the projects' folders>", or nothing without projects: a
+# check's "no project uses Bevy" says where it looked (the main checkouts:
+# a game only on a session branch isn't there yet).
+looked_in() {
+  l=$(projects | grep . | paste -sd, - | sed 's/,/, /g')
+  [ -z "$l" ] || printf ': no Bevy in the Cargo.lock of %s' "$l"
+}
+
 # A check's failure: the reason on stdout (Setup shows it), exit 1.
 stop() { say "$*"; exit 1; }
 
@@ -149,8 +157,8 @@ cmd_dx_check() {
   if [ -z "$want" ]; then
     # Nothing to match yet: not a failure (it's checked again when a
     # project is enabled).
-    [ -n "$have" ] && { say "dx $have (no project uses Bevy yet)"; return 0; }
-    say "No project uses Bevy yet (dx isn't needed)"
+    [ -n "$have" ] && { say "dx $have (no project uses Bevy yet$(looked_in))"; return 0; }
+    say "No project uses Bevy yet$(looked_in) (dx isn't needed; ▶ dev installs it)"
     return 0
   fi
   [ -n "$have" ] || stop "dx isn't installed: the projects need dx $want"
@@ -163,20 +171,25 @@ cmd_dx_install() {
   command -v cargo >/dev/null 2>&1 || die "Rust (cargo) isn't installed: install it first (Rust, in Settings > Server setup)."
   want_dx install
   [ -n "$want" ] || die "No project enabling the plugin uses Bevy: nothing to install."
-  if [ "$(dx_version)" = "$want" ]; then
-    say "dx $want is installed."
+  install_dx "$want"
+}
+
+# Install dx $1 (a checked version) unless `dx --version` already says it.
+install_dx() {
+  if [ "$(dx_version)" = "$1" ]; then
+    say "dx $1 is installed."
     return 0
   fi
   if cargo binstall -V >/dev/null 2>&1; then
-    say "Installing dx $want (prebuilt, with cargo-binstall)..."
-    cargo binstall -y "dioxus-cli@$want"
+    say "Installing dx $1 (prebuilt, with cargo-binstall)..."
+    cargo binstall -y "dioxus-cli@$1"
   fi
-  if [ "$(dx_version)" != "$want" ]; then
-    say "Building dx $want from source: this takes 10 minutes or more (cargo install cargo-binstall makes it seconds next time)."
-    cargo install dioxus-cli --version "$want" --locked || die "Couldn't install dx $want."
+  if [ "$(dx_version)" != "$1" ]; then
+    say "Building dx $1 from source: this takes 10 minutes or more (cargo install cargo-binstall makes it seconds next time)."
+    cargo install dioxus-cli --version "$1" --locked || die "Couldn't install dx $1."
   fi
-  [ "$(dx_version)" = "$want" ] || die "dx $want was installed, but \`dx --version\` says $(dx_version): is another dx first on the PATH?"
-  say "dx $want is installed: done."
+  [ "$(dx_version)" = "$1" ] || die "dx $1 was installed, but \`dx --version\` says $(dx_version): is another dx first on the PATH?"
+  say "dx $1 is installed: done."
 }
 
 # The bevy_brp_mcp versions for a Bevy version ("0.20.1"): a cargo version
@@ -250,8 +263,8 @@ cmd_brp_check() {
   want_brp check
   have=$(brp_version)
   if [ -z "$req" ]; then
-    [ -n "$have" ] && { say "bevy_brp_mcp $have (no project uses Bevy yet)"; return 0; }
-    say "No project uses Bevy yet (bevy_brp_mcp isn't needed)"
+    [ -n "$have" ] && { say "bevy_brp_mcp $have (no project uses Bevy yet$(looked_in))"; return 0; }
+    say "No project uses Bevy yet$(looked_in) (bevy_brp_mcp isn't needed)"
     return 0
   fi
   if [ -z "$have" ]; then
@@ -364,15 +377,24 @@ cmd_dev() {
   feats=$(features_for "$p" "${3:-auto}") || exit 1
   check_bin "$bin"
   need_project "$p"
-  command -v dx >/dev/null 2>&1 || die "dx (the Dioxus CLI) isn't installed: install it in Settings > Server setup (Bevy plugin), or use ▶ run."
-  r=$(subsecond_of "$p" check)
-  have=$(dx_version)
+  # dx must be the subsecond version of this worktree's Bevy: install it
+  # when it's missing or another one (Settings only sees main checkouts).
+  r=$(subsecond_of "$p" install)
   case $r in
     "ok "*)
-      [ "$have" = "${r#ok }" ] ||
-        die "dx $have doesn't match the subsecond ${r#ok } this project's Bevy hot-patches with: press Install dx in Settings > Server setup (Bevy plugin)."
+      [ "$(dx_version)" = "${r#ok }" ] || {
+        command -v cargo >/dev/null 2>&1 || die "Rust (cargo) isn't installed: install it in Settings > Server setup (Bevy plugin)."
+        say "This project's Bevy hot-patches with subsecond ${r#ok }: installing dx ${r#ok } first."
+        install_dx "${r#ok }"
+      }
+      ;;
+    bad) die "Unrecognised subsecond version in $p/Cargo.lock." ;;
+    *)
+      command -v dx >/dev/null 2>&1 ||
+        die "dx (the Dioxus CLI) isn't installed, and which version this project needs can't be told (no subsecond in Cargo.lock): build the project once, or use ▶ run."
       ;;
   esac
+  have=$(dx_version)
   all="bevy/hotpatching,bevy/file_watcher${feats:+,$feats}"
   BEVY_ASSET_ROOT=$p
   export BEVY_ASSET_ROOT

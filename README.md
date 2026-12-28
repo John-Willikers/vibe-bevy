@@ -81,7 +81,9 @@ dx 0.7.10), not the latest. The Setup check reads it from each enabled
 project's `Cargo.lock` (or resolves it with `bevy/hotpatching` when the
 lock has none yet) and installs exactly that version, prebuilt with
 `cargo binstall` when you have it, else with `cargo install --locked`
-(10+ minutes). `bevy_brp_mcp` follows its compatibility table (Bevy 0.20:
+(10+ minutes). Setup only sees the projects' main checkouts, so `▶ dev`
+also reads the worktree's own `Cargo.lock` and installs the matching dx
+first when it's missing or another version. `bevy_brp_mcp` follows its compatibility table (Bevy 0.20:
 0.24.x). Only a well-formed version from a lockfile reaches a cargo command
 line.
 

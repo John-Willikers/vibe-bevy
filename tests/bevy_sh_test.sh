@@ -189,7 +189,7 @@ expect_out "dx-check with another dx" "dx 0.7.12 is installed, the projects' Bev
 vp="$plain" extra_env=""
 run dx-check
 expect_ok "dx-check with no Bevy project"
-expect_out "dx-check with no Bevy project" "no project uses Bevy yet"
+expect_out "dx-check with no Bevy project" "no project uses Bevy yet: no Bevy in the Cargo.lock of $plain"
 
 vp="" extra_env=""
 rm -f "$tmp/bin/dx"
@@ -337,6 +337,7 @@ expect_out "brp-check without a lock" "No Cargo.lock in $nolock"
 vp="$plain" extra_env=""
 run brp-check
 expect_ok "brp-check with no Bevy project"
+expect_out "brp-check names where it looked" "No project uses Bevy yet: no Bevy in the Cargo.lock of $plain (bevy_brp_mcp isn't needed)"
 
 # --- check-deps (Linux) ---
 if [ "$(uname -s)" = Linux ]; then
@@ -394,13 +395,35 @@ done
 
 fake_dx 0.7.12
 run dev "$devp" auto auto
-expect_fail "dev with a dx that doesn't match"
-expect_out "dev with a dx that doesn't match" "press Install dx"
-expect_log "dev with a mismatched dx doesn't start it" ""
+expect_ok "dev with a dx that doesn't match"
+expect_out "dev with a dx that doesn't match" "installing dx 0.7.10 first"
+expect_log "dev installs the matching dx, then starts it" "cargo|install|dioxus-cli|--version|0.7.10|--locked|
+dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev| BEVY_ASSET_ROOT=$devp"
 rm -f "$tmp/bin/dx"
 run dev "$devp" auto auto
-expect_fail "dev without dx"
-expect_out "dev without dx" "dx (the Dioxus CLI) isn't installed"
+expect_ok "dev without dx"
+expect_log "dev without dx installs it (not in VIBE_PROJECTS: a session worktree)" "cargo|install|dioxus-cli|--version|0.7.10|--locked|
+dx|serve|--hot-patch|--interactive|false|--features|bevy/hotpatching,bevy/file_watcher,dev| BEVY_ASSET_ROOT=$devp"
+rm -f "$tmp/bin/dx"
+extra_env="FAKE_INSTALL_FAILS=1"
+run dev "$devp" auto auto
+expect_fail "dev when installing dx fails"
+expect_out "dev when installing dx fails" "Couldn't install dx 0.7.10"
+extra_env=""
+nosub="$tmp/no subsecond"
+mkdir -p "$nosub"
+cp "$devp/Cargo.toml" "$nosub/Cargo.toml"
+lock "$nosub/Cargo.lock" bevy 0.20.1
+run dev "$nosub" auto auto
+expect_fail "dev without dx when the version can't be told"
+expect_out "dev without dx when the version can't be told" "dx (the Dioxus CLI) isn't installed"
+expect_log "dev resolves subsecond online, then gives up" "cargo|tree|--features|bevy/hotpatching|-e|normal|-i|subsecond|--depth|0|"
+cp "$game/Cargo.lock" "$nosub/Cargo.lock"
+printf '\n[[package]]\nname = "subsecond"\nversion = "0.7.10;calc"\n' >> "$nosub/Cargo.lock"
+run dev "$nosub" auto auto
+expect_fail "dev refuses a malformed subsecond"
+expect_log "dev never installs a malformed version" ""
+fake_dx 0.7.10
 
 run dev "$tmp/home" auto auto
 expect_fail "dev in a folder without Cargo.toml"

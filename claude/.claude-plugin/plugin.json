@@ -1,6 +1,6 @@
 {
   "name": "vibe-bevy",
   "description": "Bevy 0.20 access to the running game (bevy_brp_mcp over the Bevy Remote Protocol) and Bevy conventions, from the Vibe IDE Bevy plugin",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": { "name": "John-Willikers" }
 }
