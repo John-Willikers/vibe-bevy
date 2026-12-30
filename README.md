@@ -16,6 +16,12 @@ for [Bevy](https://bevy.org) **0.20** games. Projects that enable it get:
   mutate entities, components and resources, take screenshots and send
   keyboard/mouse input; plus a `bevy-project` skill with Bevy 0.20's
   conventions and what hot patching can and can't change.
+- **Sessions start with Bevy already built**: on a drive that can clone
+  files (a Windows Dev Drive, ReFS, APFS, Btrfs, XFS), a new session's
+  worktree gets the main checkout's `target` folder as block clones, so its
+  first build compiles only the game itself. That takes next to no disk
+  space; nothing is copied on other drives. It clones what the main
+  checkout last built, so build there now and then.
 - **Server setup checks**: Rust, the C++ build tools and libraries, and
   `dx` and `bevy_brp_mcp` in the versions your projects' `Cargo.lock`
   needs, each with an install button.
@@ -55,7 +61,8 @@ https://github.com/John-Willikers/vibe-bevy
 The list then shows `bevy` 0.1.0 with its source and commit. **Update**
 there fetches the latest `master` again. A given version:
 `https://github.com/John-Willikers/vibe-bevy#v0.1.0`. It needs a Vibe IDE
-with run modules' `ports` (vibe-ide#148).
+with plugin `worktree_clone` (vibe-ide#193, in #188); 0.1.x only needs run
+modules' `ports` (vibe-ide#148).
 
 Then, in **Settings → Plugins → Projects**, switch it on for a Bevy project
 (the page offers it for any project with a `Cargo.toml`, so for every Rust

@@ -315,7 +315,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 [[package]]
 name = "vibe-config"
 version = "0.1.0"
-source = "git+https://github.com/John-Willikers/vibe-ide?rev=95fceab7aec86e22deed6b4856a4ee4a02b915ca#95fceab7aec86e22deed6b4856a4ee4a02b915ca"
+source = "git+https://github.com/John-Willikers/vibe-ide?rev=61b719d7885f551d1cce54da01d368551fe2ef8b#61b719d7885f551d1cce54da01d368551fe2ef8b"
 dependencies = [
  "dirs",
  "libc",
@@ -328,7 +328,7 @@ dependencies = [
 [[package]]
 name = "vibe-plugin"
 version = "0.1.0"
-source = "git+https://github.com/John-Willikers/vibe-ide?rev=95fceab7aec86e22deed6b4856a4ee4a02b915ca#95fceab7aec86e22deed6b4856a4ee4a02b915ca"
+source = "git+https://github.com/John-Willikers/vibe-ide?rev=61b719d7885f551d1cce54da01d368551fe2ef8b#61b719d7885f551d1cce54da01d368551fe2ef8b"
 dependencies = [
  "serde",
  "thiserror",
@@ -339,7 +339,7 @@ dependencies = [
 [[package]]
 name = "vibe-run"
 version = "0.1.0"
-source = "git+https://github.com/John-Willikers/vibe-ide?rev=95fceab7aec86e22deed6b4856a4ee4a02b915ca#95fceab7aec86e22deed6b4856a4ee4a02b915ca"
+source = "git+https://github.com/John-Willikers/vibe-ide?rev=61b719d7885f551d1cce54da01d368551fe2ef8b#61b719d7885f551d1cce54da01d368551fe2ef8b"
 dependencies = [
  "serde",
  "sha2",

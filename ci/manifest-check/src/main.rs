@@ -57,6 +57,10 @@ fn check(dir: &Path) -> Result<(), String> {
 
     ensure(m.name == "bevy", "the plugin is named `bevy`")?;
     ensure(m.detect.files == ["Cargo.toml"], "[detect] files = [\"Cargo.toml\"]")?;
+    ensure(
+        m.worktree_clone == ["target"],
+        "worktree_clone = [\"target\"] (new sessions start with Bevy built)",
+    )?;
     let ids: Vec<_> = m.requires.iter().map(|r| r.id.as_str()).collect();
     ensure(
         ids == ["rust", "build-tools", "dx", "bevy-brp-mcp"],

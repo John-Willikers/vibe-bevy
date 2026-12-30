@@ -2,8 +2,9 @@
 # (vibe_plugin::Plugin::load) and plans its Run targets with vibe_run, at a
 # pinned vibe-ide commit. Bump `rev` to check against a newer Vibe IDE.
 #
-# The pin is the commit that merged vibe-ide#148 (run modules' `ports`,
-# which `bevy-web` uses): an older Vibe IDE refuses that key.
+# The pin is the commit that merged vibe-ide#188 (with #193's
+# `worktree_clone`, which plugin.toml uses): an older Vibe IDE refuses that
+# key.
 [package]
 name = "manifest-check"
 version = "0.1.0"
@@ -14,5 +15,5 @@ publish = false
 [workspace]
 
 [dependencies]
-vibe-plugin = { git = "https://github.com/John-Willikers/vibe-ide", rev = "95fceab7aec86e22deed6b4856a4ee4a02b915ca" }
-vibe-run = { git = "https://github.com/John-Willikers/vibe-ide", rev = "95fceab7aec86e22deed6b4856a4ee4a02b915ca" }
+vibe-plugin = { git = "https://github.com/John-Willikers/vibe-ide", rev = "61b719d7885f551d1cce54da01d368551fe2ef8b" }
+vibe-run = { git = "https://github.com/John-Willikers/vibe-ide", rev = "61b719d7885f551d1cce54da01d368551fe2ef8b" }
